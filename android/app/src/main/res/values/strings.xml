@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Call Bubble Recorder</string>
+    <string name="accessibility_service_label">Call Bubble Recorder Helper</string>
+    <string name="accessibility_service_description">WhatsApp, IMO এবং রেগুলার কল আসলে সাথে সাথে ভাসমান রেকর্ডিং আইকন দেখানোর জন্য এবং কল অডিও ক্যাপচার করতে এই সার্ভিসটি চালু রাখুন।</string>
+</resources>
