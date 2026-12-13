@@ -4,8 +4,9 @@ import '../services/update_service.dart';
 
 class UpdateDialog extends StatefulWidget {
   final UpdateInfo info;
+  final VoidCallback? onBeforeInstall;
 
-  const UpdateDialog({super.key, required this.info});
+  const UpdateDialog({super.key, required this.info, this.onBeforeInstall});
 
   @override
   State<UpdateDialog> createState() => _UpdateDialogState();
@@ -62,6 +63,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
   }
 
   Future<void> _triggerInstall(String path) async {
+    widget.onBeforeInstall?.call();
     final result = await NativeBridge.installApk(path);
     if (!mounted) return;
     if (result == 'NEEDS_INSTALL_PERMISSION') {

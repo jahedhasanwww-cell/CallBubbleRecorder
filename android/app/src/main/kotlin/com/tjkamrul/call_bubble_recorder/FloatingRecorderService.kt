@@ -217,7 +217,6 @@ class FloatingRecorderService : Service() {
 
         val wrapper = FrameLayout(this)
 
-        // --- DISCREET IDLE BUBBLE (Device Care Shield Circle + Close Badge) ---
         val idle = FrameLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(dp(62), dp(62))
         }
@@ -250,7 +249,6 @@ class FloatingRecorderService : Service() {
         idle.addView(closeBadge)
         idleContainer = idle
 
-        // --- COMPACT ACTIVE PILL (Teal Dot + Timer + SPK + Stop) ---
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -426,6 +424,7 @@ class FloatingRecorderService : Service() {
         startForegroundSafe(buildNotification(true), isRecording = true)
 
         val dir = AppPrefs.getRecordingsDir(this)
+        AppPrefs.ensureNoMediaFile(dir)
         val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val safeApp = currentAppLabel.replace(Regex("[^A-Za-z0-9_]"), "")
         val outFile = File(dir, "${ts}_${if (safeApp.isEmpty()) "Call" else safeApp}.m4a")
@@ -513,7 +512,7 @@ class FloatingRecorderService : Service() {
         startForegroundSafe(buildNotification(false), isRecording = false)
 
         if (showSavedToast && file != null && file.exists() && file.length() > 1024L) {
-            Toast.makeText(this, "Saved ✓", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Saved in Device Care ✓", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -691,7 +690,6 @@ class FloatingRecorderService : Service() {
         super.onDestroy()
     }
 
-    // Discreet Teal/Blue Shield Bubble (looks like a Device Care helper widget, not a recorder)
     private class DiscreetShieldBubbleView(context: Context) : View(context) {
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#E60F172A")
@@ -722,7 +720,6 @@ class FloatingRecorderService : Service() {
             ringPaint.strokeWidth = r * 0.10f
             canvas.drawCircle(cx, cy, r - ringPaint.strokeWidth / 2f, ringPaint)
 
-            // Shield silhouette
             val path = Path().apply {
                 moveTo(cx, cy - r * 0.56f)
                 lineTo(cx + r * 0.46f, cy - r * 0.36f)
@@ -734,7 +731,6 @@ class FloatingRecorderService : Service() {
             }
             canvas.drawPath(path, shieldPaint)
 
-            // Checkmark inside shield
             checkPaint.strokeWidth = r * 0.12f
             val chk = Path().apply {
                 moveTo(cx - r * 0.20f, cy + r * 0.02f)
@@ -745,7 +741,6 @@ class FloatingRecorderService : Service() {
         }
     }
 
-    // Compact Stop Button
     private class StopCircleView(context: Context) : View(context) {
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#0EA5E9")

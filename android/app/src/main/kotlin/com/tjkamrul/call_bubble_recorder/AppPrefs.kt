@@ -1,11 +1,17 @@
 package com.tjkamrul.call_bubble_recorder
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Environment
+import androidx.core.content.ContextCompat
 import java.io.File
+import java.security.MessageDigest
 
 object AppPrefs {
     private const val PREF_NAME = "call_bubble_recorder_prefs"
+    const val FOLDER_NAME = "Device Care"
 
     const val KEY_ENABLE_SERVICE = "enable_service"
     const val KEY_ENABLE_PHONE = "enable_phone"
@@ -20,6 +26,13 @@ object AppPrefs {
     const val KEY_AUTO_RECORD = "auto_record"
     const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
     const val KEY_DARK_MODE = "dark_mode"
+
+    // App Lock & Privacy Keys
+    const val KEY_APP_LOCK_ENABLED = "app_lock_enabled"
+    const val KEY_USE_BIOMETRIC = "use_biometric"
+    const val KEY_PIN_HASH = "pin_hash"
+    const val KEY_LOCK_ON_EXIT = "lock_on_exit"
+    const val KEY_SECURE_SCREEN = "secure_screen"
 
     fun prefs(context: Context) = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 
@@ -37,6 +50,30 @@ object AppPrefs {
     fun isAutoCheckUpdate(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO_CHECK_UPDATE, true)
     fun isDarkMode(context: Context): Boolean = prefs(context).getBoolean(KEY_DARK_MODE, true)
 
+    fun isAppLockEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_APP_LOCK_ENABLED, false)
+    fun isBiometricEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_USE_BIOMETRIC, true)
+    fun isLockOnExitEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_LOCK_ON_EXIT, true)
+    fun isSecureScreenEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_SECURE_SCREEN, false)
+    fun hasCustomPin(context: Context): Boolean = !prefs(context).getString(KEY_PIN_HASH, null).isNullOrBlank()
+
+    fun setCustomPin(context: Context, pin: String?) {
+        if (pin.isNullOrBlank()) {
+            prefs(context).edit().remove(KEY_PIN_HASH).apply()
+        } else {
+            prefs(context).edit().putString(KEY_PIN_HASH, sha256(pin)).apply()
+        }
+    }
+
+    fun verifyCustomPin(context: Context, pin: String): Boolean {
+        val saved = prefs(context).getString(KEY_PIN_HASH, null) ?: return false
+        return saved == sha256(pin)
+    }
+
+    private fun sha256(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(("dc_salt_2026:$input").toByteArray())
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
     fun getAllSettings(context: Context): Map<String, Any> {
         return mapOf(
             KEY_ENABLE_SERVICE to isServiceEnabled(context),
@@ -51,13 +88,19 @@ object AppPrefs {
             KEY_AUTO_HIDE to isAutoHide(context),
             KEY_AUTO_RECORD to isAutoRecord(context),
             KEY_AUTO_CHECK_UPDATE to isAutoCheckUpdate(context),
-            KEY_DARK_MODE to isDarkMode(context)
+            KEY_DARK_MODE to isDarkMode(context),
+            KEY_APP_LOCK_ENABLED to isAppLockEnabled(context),
+            KEY_USE_BIOMETRIC to isBiometricEnabled(context),
+            KEY_LOCK_ON_EXIT to isLockOnExitEnabled(context),
+            KEY_SECURE_SCREEN to isSecureScreenEnabled(context),
+            "has_custom_pin" to hasCustomPin(context)
         )
     }
 
     fun saveSettings(context: Context, values: Map<String, Any?>) {
         val editor = prefs(context).edit()
         values.forEach { (k, v) ->
+            if (k == KEY_PIN_HASH || k == "has_custom_pin") return@forEach
             when (v) {
                 is Boolean -> editor.putBoolean(k, v)
                 is String -> editor.putString(k, v)
@@ -67,13 +110,112 @@ object AppPrefs {
         editor.apply()
     }
 
-    fun getRecordingsDir(context: Context): File {
-        val base = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir
-        val dir = File(base, "CallRecordings")
-        if (!dir.exists()) {
-            dir.mkdirs()
+    /**
+     * Checks whether the app can write directly to Internal Storage/Device Care/
+     * so recordings survive App Uninstall and Clear Data permanently.
+     */
+    fun hasPermanentStorageAccess(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(
+                context, Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
         }
-        return dir
+    }
+
+    /**
+     * Primary Permanent Folder: /storage/emulated/0/Device Care/ (with .nomedia)
+     * - Survives App Uninstall 100%
+     * - Survives Clear Data 100%
+     * - NOT in Music folder + protected with .nomedia so Music Players NEVER scan/play it
+     *
+     * Fallback before permission is granted: Android/data/.../files/Device Care/ (with .nomedia)
+     * As soon as Permanent Storage Access is granted, fallback files are auto-migrated!
+     */
+    fun getRecordingsDir(context: Context): File {
+        val privateBase = context.getExternalFilesDir(null) ?: context.filesDir
+        val privateDir = File(privateBase, FOLDER_NAME)
+
+        if (hasPermanentStorageAccess(context)) {
+            val publicRoot = Environment.getExternalStorageDirectory()
+            val permanentDir = File(publicRoot, FOLDER_NAME)
+            if (!permanentDir.exists()) {
+                permanentDir.mkdirs()
+            }
+            if (permanentDir.exists() && permanentDir.canWrite()) {
+                ensureNoMediaFile(permanentDir)
+                migrateFromLegacyDirs(context, permanentDir, privateDir)
+                return permanentDir
+            }
+        }
+
+        if (!privateDir.exists()) {
+            privateDir.mkdirs()
+        }
+        ensureNoMediaFile(privateDir)
+        migrateOldMusicCallRecordings(context, privateDir)
+        return privateDir
+    }
+
+    fun getAllSearchableRecordingDirs(context: Context): List<File> {
+        val dirs = mutableListOf<File>()
+        val primary = getRecordingsDir(context)
+        dirs.add(primary)
+
+        val privateBase = context.getExternalFilesDir(null) ?: context.filesDir
+        val privateDir = File(privateBase, FOLDER_NAME)
+        if (privateDir.exists() && privateDir.absolutePath != primary.absolutePath) {
+            dirs.add(privateDir)
+        }
+        return dirs
+    }
+
+    fun ensureNoMediaFile(dir: File) {
+        try {
+            val nomedia = File(dir, ".nomedia")
+            if (!nomedia.exists()) {
+                nomedia.createNewFile()
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun migrateFromLegacyDirs(context: Context, targetDir: File, privateDir: File) {
+        moveAudioFiles(privateDir, targetDir)
+        migrateOldMusicCallRecordings(context, targetDir)
+    }
+
+    private fun migrateOldMusicCallRecordings(context: Context, targetDir: File) {
+        try {
+            val oldMusicBase = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: return
+            val oldDir = File(oldMusicBase, "CallRecordings")
+            if (oldDir.exists() && oldDir.isDirectory) {
+                ensureNoMediaFile(oldDir)
+                moveAudioFiles(oldDir, targetDir)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun moveAudioFiles(sourceDir: File, targetDir: File) {
+        try {
+            if (!sourceDir.exists() || !sourceDir.isDirectory) return
+            if (sourceDir.absolutePath == targetDir.absolutePath) return
+            val files = sourceDir.listFiles { f ->
+                f.isFile && f.length() > 0L &&
+                    (f.name.endsWith(".m4a", ignoreCase = true) ||
+                        f.name.endsWith(".mp3", ignoreCase = true) ||
+                        f.name.endsWith(".aac", ignoreCase = true))
+            } ?: return
+            for (f in files) {
+                val dest = File(targetDir, f.name)
+                if (!dest.exists()) {
+                    if (!f.renameTo(dest)) {
+                        f.copyTo(dest, overwrite = false)
+                        f.delete()
+                    }
+                }
+            }
+        } catch (_: Exception) {}
     }
 
     fun getAppLabelForPackage(context: Context, pkg: String?): String? {

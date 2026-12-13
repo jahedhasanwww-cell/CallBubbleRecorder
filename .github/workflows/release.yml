@@ -8,7 +8,7 @@ on:
       release_notes:
         description: 'Release Notes (optional)'
         required: false
-        default: 'Device Care আপডেট ও বাগ ফিক্স।'
+        default: 'ফিঙ্গারপ্রিন্ট/পিন অ্যাপ লক এবং স্থায়ী Device Care ফোল্ডার আপডেট।'
 
 permissions:
   contents: write
@@ -86,5 +86,6 @@ jobs:
             ## Device Care v${{ env.VERSION_NAME }}
             - Commit: ${{ github.event.head_commit.message || github.event.inputs.release_notes || 'Auto release build' }}
             - Signed with permanent keystore: ${{ env.SIGNED_RELEASE }}
-            - নতুন Device Care নাম ও লোগো, সম্পূর্ণ অফলাইন অডিও প্লেয়ার এবং ১-ক্লিক WhatsApp/IMO শেয়ার সুবিধা।
+            - নতুন ফিচার: ফোনের ফিঙ্গারপ্রিন্ট / স্ক্রিন লক এবং ৪-ডিজিট পিন অ্যাপ লক (রিসেন্ট অ্যাপ প্রিভিউ লুকানোর সুবিধাসহ)।
+            - স্থায়ী স্টোরেজ: সরাসরি Internal Storage/Device Care ফোল্ডারে সেভ (.nomedia সুরক্ষিত) — অ্যাপ আনইনস্টল বা Clear Data করলেও রেকর্ডিং মুছবে না।
           files: DeviceCare-v${{ env.VERSION_NAME }}.apk

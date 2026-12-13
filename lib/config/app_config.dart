@@ -1,9 +1,7 @@
 class AppConfig {
-  /// Automatically injected by GitHub Actions during build via:
-  /// --dart-define=GITHUB_REPO=owner/repo
   static const String githubRepo = String.fromEnvironment(
     'GITHUB_REPO',
-    defaultValue: 'jahedhasanwww-cell/call-bubble-recorder',
+    defaultValue: 'jahedhasanwww-cell/CallBubbleRecorder',
   );
 
   static String get latestReleaseApiUrl =>

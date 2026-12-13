@@ -2,18 +2,23 @@ package com.tjkamrul.call_bubble_recorder
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
+import android.app.KeyguardManager
 import android.content.ClipData
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
+import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.PowerManager
-import android.provider.MediaStore
+import android.provider.DocumentsContract
 import android.provider.Settings
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -27,7 +32,14 @@ class MainActivity : FlutterActivity() {
 
     private val CHANNEL = "com.tjkamrul.call_bubble_recorder/native"
     private val REQ_PERMISSIONS = 2026
+    private val REQ_CONFIRM_CREDENTIAL = 2028
     private val playerHelper = AudioPlayerHelper()
+    private var pendingAuthResult: MethodChannel.Result? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        applySecureScreenFlag(AppPrefs.isSecureScreenEnabled(this))
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -39,6 +51,10 @@ class MainActivity : FlutterActivity() {
                 }
                 "requestBasicPermissions" -> {
                     requestBasicPermissions()
+                    result.success(true)
+                }
+                "openAllFilesAccessSettings" -> {
+                    openAllFilesAccessSettings()
                     result.success(true)
                 }
                 "openOverlaySettings" -> {
@@ -87,12 +103,6 @@ class MainActivity : FlutterActivity() {
                     FloatingRecorderService.hideBubble(this)
                     result.success(true)
                 }
-                "getBubbleState" -> {
-                    result.success(mapOf(
-                        "isShowing" to FloatingRecorderService.isBubbleShowing,
-                        "isRecording" to FloatingRecorderService.isCurrentlyRecording
-                    ))
-                }
                 "getSettings" -> {
                     result.success(AppPrefs.getAllSettings(this))
                 }
@@ -100,7 +110,33 @@ class MainActivity : FlutterActivity() {
                     @Suppress("UNCHECKED_CAST")
                     val map = call.arguments as? Map<String, Any?> ?: emptyMap()
                     AppPrefs.saveSettings(this, map)
+                    if (map.containsKey(AppPrefs.KEY_SECURE_SCREEN)) {
+                        applySecureScreenFlag(map[AppPrefs.KEY_SECURE_SCREEN] == true)
+                    }
                     result.success(true)
+                }
+                // --- App Lock (Biometric / Phone Lock + Custom PIN) ---
+                "canAuthenticateBiometric" -> {
+                    result.success(canAuthenticateDeviceLock())
+                }
+                "authenticateBiometric" -> {
+                    authenticateWithDeviceLock(result)
+                }
+                "setCustomPin" -> {
+                    val pin = call.argument<String>("pin")
+                    AppPrefs.setCustomPin(this, pin)
+                    result.success(true)
+                }
+                "verifyCustomPin" -> {
+                    val pin = call.argument<String>("pin") ?: ""
+                    result.success(AppPrefs.verifyCustomPin(this, pin))
+                }
+                // --- Permanent Device Care Folder ---
+                "getFolderInfo" -> {
+                    result.success(getFolderInfo())
+                }
+                "openDeviceCareFolderInFiles" -> {
+                    result.success(openPermanentFolderInFiles())
                 }
                 "getRecordings" -> {
                     result.success(listRecordings())
@@ -125,10 +161,6 @@ class MainActivity : FlutterActivity() {
                 "shareRecording" -> {
                     val path = call.argument<String>("path")
                     result.success(shareRecording(path))
-                }
-                "exportRecording" -> {
-                    val path = call.argument<String>("path")
-                    result.success(exportRecordingToMusic(path))
                 }
                 "playAudio" -> {
                     val path = call.argument<String>("path") ?: ""
@@ -169,6 +201,209 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun applySecureScreenFlag(enabled: Boolean) {
+        runOnUiThread {
+            if (enabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
+    }
+
+    private fun canAuthenticateDeviceLock(): Boolean {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val bm = getSystemService(BiometricManager::class.java)
+                val status = bm.canAuthenticate(
+                    BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                        BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                )
+                if (status == BiometricManager.BIOMETRIC_SUCCESS) return true
+            } catch (_: Exception) {}
+        }
+        return km.isDeviceSecure
+    }
+
+    private fun authenticateWithDeviceLock(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val prompt = BiometricPrompt.Builder(this)
+                    .setTitle("Device Care আনলক করুন")
+                    .setSubtitle("ফোনের ফিঙ্গারপ্রিন্ট বা স্ক্রিন লক দিন")
+                    .setAllowedAuthenticators(
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                            BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    )
+                    .build()
+
+                val signal = CancellationSignal()
+                var replied = false
+                prompt.authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(authResult: BiometricPrompt.AuthenticationResult?) {
+                        if (!replied) {
+                            replied = true
+                            result.success("SUCCESS")
+                        }
+                    }
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                        if (!replied) {
+                            replied = true
+                            if (errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS ||
+                                errorCode == BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT ||
+                                errorCode == BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL
+                            ) {
+                                result.success("NOT_AVAILABLE")
+                            } else {
+                                result.success("CANCELLED")
+                            }
+                        }
+                    }
+
+                    override fun onAuthenticationFailed() {
+                        // System prompt allows retry
+                    }
+                })
+                return
+            } catch (_: Exception) {}
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                @Suppress("DEPRECATION")
+                val prompt = BiometricPrompt.Builder(this)
+                    .setTitle("Device Care আনলক করুন")
+                    .setSubtitle("ফোনের ফিঙ্গারপ্রিন্ট বা স্ক্রিন লক দিন")
+                    .setDeviceCredentialAllowed(true)
+                    .build()
+
+                val signal = CancellationSignal()
+                var replied = false
+                prompt.authenticate(signal, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(authResult: BiometricPrompt.AuthenticationResult?) {
+                        if (!replied) {
+                            replied = true
+                            result.success("SUCCESS")
+                        }
+                    }
+
+                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                        if (!replied) {
+                            replied = true
+                            result.success("CANCELLED")
+                        }
+                    }
+                })
+                return
+            } catch (_: Exception) {}
+        }
+
+        // Android 7–9 fallback via KeyguardManager
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        if (km.isDeviceSecure) {
+            @Suppress("DEPRECATION")
+            val intent = km.createConfirmDeviceCredentialIntent(
+                "Device Care আনলক করুন",
+                "ফোনের পিন বা প্যাটার্ন দিয়ে আনলক করুন"
+            )
+            if (intent != null) {
+                pendingAuthResult = result
+                startActivityForResult(intent, REQ_CONFIRM_CREDENTIAL)
+                return
+            }
+        }
+        result.success("NOT_AVAILABLE")
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_CONFIRM_CREDENTIAL) {
+            val pending = pendingAuthResult
+            pendingAuthResult = null
+            pending?.success(if (resultCode == Activity.RESULT_OK) "SUCCESS" else "CANCELLED")
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun openAllFilesAccessSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ),
+                REQ_PERMISSIONS
+            )
+        }
+    }
+
+    private fun getFolderInfo(): Map<String, Any> {
+        val dir = AppPrefs.getRecordingsDir(this)
+        val permanent = AppPrefs.hasPermanentStorageAccess(this)
+        val noMediaExists = File(dir, ".nomedia").exists()
+        val displayPath = if (permanent) {
+            "Internal Storage / Device Care"
+        } else {
+            "App Private / Device Care (স্থায়ী করতে পারমিশন দিন)"
+        }
+        return mapOf(
+            "folderName" to AppPrefs.FOLDER_NAME,
+            "localPath" to dir.absolutePath,
+            "displayPath" to displayPath,
+            "isPermanent" to permanent,
+            "noMediaProtected" to noMediaExists
+        )
+    }
+
+    private fun openPermanentFolderInFiles(): String {
+        if (!AppPrefs.hasPermanentStorageAccess(this)) {
+            return "NEEDS_STORAGE_PERMISSION"
+        }
+        val dir = AppPrefs.getRecordingsDir(this)
+        AppPrefs.ensureNoMediaFile(dir)
+
+        // Try direct DocumentsUI folder open for Internal Storage/Device Care
+        try {
+            val docUri = DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents",
+                "primary:${AppPrefs.FOLDER_NAME}"
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            return "OPENED"
+        } catch (_: Exception) {}
+
+        // Fallback: open FileProvider URI or system Files app
+        try {
+            val uri = Uri.parse("content://com.android.externalstorage.documents/root/primary")
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            return "OPENED"
+        } catch (_: Exception) {
+            return "NO_FILE_MANAGER"
+        }
+    }
+
     private fun getPermissionsStatus(): Map<String, Boolean> {
         val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val phone = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
@@ -182,6 +417,7 @@ class MainActivity : FlutterActivity() {
         val installPackages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             packageManager.canRequestPackageInstalls()
         } else true
+        val permanentStorage = AppPrefs.hasPermanentStorageAccess(this)
 
         return mapOf(
             "mic" to mic,
@@ -190,7 +426,8 @@ class MainActivity : FlutterActivity() {
             "overlay" to overlay,
             "accessibility" to accessibility,
             "battery" to battery,
-            "installPackages" to installPackages
+            "installPackages" to installPackages,
+            "permanentStorage" to permanentStorage
         )
     }
 
@@ -201,6 +438,10 @@ class MainActivity : FlutterActivity() {
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            perms.add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            perms.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
         ActivityCompat.requestPermissions(this, perms.toTypedArray(), REQ_PERMISSIONS)
     }
@@ -219,15 +460,25 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun listRecordings(): List<Map<String, Any>> {
-        val dir = AppPrefs.getRecordingsDir(this)
-        val files = dir.listFiles { f ->
-            f.isFile && f.length() > 0L &&
-                (f.name.endsWith(".m4a", ignoreCase = true) ||
-                    f.name.endsWith(".mp3", ignoreCase = true) ||
-                    f.name.endsWith(".aac", ignoreCase = true))
-        } ?: return emptyList()
+        val dirs = AppPrefs.getAllSearchableRecordingDirs(this)
+        val allFiles = mutableListOf<File>()
+        val seenPaths = mutableSetOf<String>()
 
-        val sorted = files.sortedByDescending { it.lastModified() }
+        for (dir in dirs) {
+            val files = dir.listFiles { f ->
+                f.isFile && f.length() > 0L &&
+                    (f.name.endsWith(".m4a", ignoreCase = true) ||
+                        f.name.endsWith(".mp3", ignoreCase = true) ||
+                        f.name.endsWith(".aac", ignoreCase = true))
+            } ?: continue
+            for (f in files) {
+                if (seenPaths.add(f.absolutePath)) {
+                    allFiles.add(f)
+                }
+            }
+        }
+
+        val sorted = allFiles.sortedByDescending { it.lastModified() }
         val list = mutableListOf<Map<String, Any>>()
 
         for (file in sorted) {
@@ -286,10 +537,6 @@ class MainActivity : FlutterActivity() {
         return oldFile.renameTo(newFile)
     }
 
-    /**
-     * Robust share implementation compatible with WhatsApp, IMO, Telegram, Messenger, Bluetooth, etc.
-     * Uses ClipData + explicit URI read permissions for all resolved target apps.
-     */
     private fun shareRecording(path: String?): Boolean {
         if (path.isNullOrBlank()) return false
         val file = File(path)
@@ -305,7 +552,6 @@ class MainActivity : FlutterActivity() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
 
-            // Explicitly grant URI read permission to every compatible receiver (fixes IMO & OEM share sheets)
             val resInfoList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 packageManager.queryIntentActivities(
                     sendIntent,
@@ -332,47 +578,6 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /**
-     * Copies a local recording to the phone's public Music/DeviceCare folder via MediaStore
-     * so it can also be browsed from any File Manager or attached directly inside IMO/WhatsApp.
-     */
-    private fun exportRecordingToMusic(path: String?): String {
-        if (path.isNullOrBlank()) return "ERROR"
-        val file = File(path)
-        if (!file.exists()) return "NOT_FOUND"
-
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Audio.Media.DISPLAY_NAME, file.name)
-                    put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
-                    put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/DeviceCare")
-                    put(MediaStore.Audio.Media.IS_PENDING, 1)
-                }
-                val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: return "ERROR"
-                contentResolver.openOutputStream(uri)?.use { out ->
-                    file.inputStream().use { input -> input.copyTo(out) }
-                }
-                values.clear()
-                values.put(MediaStore.Audio.Media.IS_PENDING, 0)
-                contentResolver.update(uri, values, null, null)
-                "Music/DeviceCare/${file.name}"
-            } else {
-                val musicDir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-                    "DeviceCare"
-                )
-                if (!musicDir.exists()) musicDir.mkdirs()
-                val dest = File(musicDir, file.name)
-                file.copyTo(dest, overwrite = true)
-                "Music/DeviceCare/${file.name}"
-            }
-        } catch (_: Exception) {
-            "ERROR"
-        }
-    }
-
     private fun getAppVersionInfo(): Map<String, Any> {
         return try {
             val pInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -388,11 +593,11 @@ class MainActivity : FlutterActivity() {
                 pInfo.versionCode.toLong()
             }
             mapOf(
-                "versionName" to (pInfo.versionName ?: "1.0.5"),
+                "versionName" to (pInfo.versionName ?: "1.0.7"),
                 "versionCode" to code
             )
         } catch (_: Exception) {
-            mapOf("versionName" to "1.0.5", "versionCode" to 5L)
+            mapOf("versionName" to "1.0.7", "versionCode" to 7L)
         }
     }
 

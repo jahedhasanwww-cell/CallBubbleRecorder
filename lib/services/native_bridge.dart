@@ -32,6 +32,32 @@ class RecordingItem {
   }
 }
 
+class FolderInfo {
+  final String folderName;
+  final String localPath;
+  final String displayPath;
+  final bool isPermanent;
+  final bool noMediaProtected;
+
+  FolderInfo({
+    required this.folderName,
+    required this.localPath,
+    required this.displayPath,
+    required this.isPermanent,
+    required this.noMediaProtected,
+  });
+
+  factory FolderInfo.fromMap(Map<dynamic, dynamic>? map) {
+    return FolderInfo(
+      folderName: (map?['folderName'] ?? 'Device Care').toString(),
+      localPath: (map?['localPath'] ?? '').toString(),
+      displayPath: (map?['displayPath'] ?? 'Internal Storage / Device Care').toString(),
+      isPermanent: map?['isPermanent'] == true,
+      noMediaProtected: map?['noMediaProtected'] == true,
+    );
+  }
+}
+
 class NativeBridge {
   static const MethodChannel _channel =
       MethodChannel('com.tjkamrul.call_bubble_recorder/native');
@@ -47,6 +73,10 @@ class NativeBridge {
 
   static Future<void> requestBasicPermissions() async {
     await _channel.invokeMethod('requestBasicPermissions');
+  }
+
+  static Future<void> openAllFilesAccessSettings() async {
+    await _channel.invokeMethod('openAllFilesAccessSettings');
   }
 
   static Future<void> openOverlaySettings() async {
@@ -86,6 +116,33 @@ class NativeBridge {
     await _channel.invokeMethod('saveSettings', values);
   }
 
+  // --- App Lock ---
+  static Future<bool> canAuthenticateBiometric() async {
+    return (await _channel.invokeMethod<bool>('canAuthenticateBiometric')) ?? false;
+  }
+
+  static Future<String> authenticateBiometric() async {
+    return (await _channel.invokeMethod<String>('authenticateBiometric')) ?? 'CANCELLED';
+  }
+
+  static Future<void> setCustomPin(String? pin) async {
+    await _channel.invokeMethod('setCustomPin', {'pin': pin});
+  }
+
+  static Future<bool> verifyCustomPin(String pin) async {
+    return (await _channel.invokeMethod<bool>('verifyCustomPin', {'pin': pin})) ?? false;
+  }
+
+  // --- Permanent Device Care Folder ---
+  static Future<FolderInfo> getFolderInfo() async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getFolderInfo');
+    return FolderInfo.fromMap(res);
+  }
+
+  static Future<String> openDeviceCareFolderInFiles() async {
+    return (await _channel.invokeMethod<String>('openDeviceCareFolderInFiles')) ?? 'ERROR';
+  }
+
   static Future<List<RecordingItem>> getRecordings() async {
     final res = await _channel.invokeMethod<List<dynamic>>('getRecordings');
     if (res == null) return [];
@@ -109,10 +166,6 @@ class NativeBridge {
 
   static Future<bool> shareRecording(String path) async {
     return (await _channel.invokeMethod<bool>('shareRecording', {'path': path})) ?? false;
-  }
-
-  static Future<String> exportRecording(String path) async {
-    return (await _channel.invokeMethod<String>('exportRecording', {'path': path})) ?? 'ERROR';
   }
 
   static Future<bool> playAudio(String path) async {
@@ -147,8 +200,8 @@ class NativeBridge {
   static Future<Map<String, dynamic>> getAppVersion() async {
     final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getAppVersion');
     return {
-      'versionName': (res?['versionName'] ?? '1.0.5').toString(),
-      'versionCode': (res?['versionCode'] as num?)?.toInt() ?? 5,
+      'versionName': (res?['versionName'] ?? '1.0.7').toString(),
+      'versionCode': (res?['versionCode'] as num?)?.toInt() ?? 7,
     };
   }
 

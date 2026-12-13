@@ -1,7 +1,7 @@
 name: call_bubble_recorder
-description: Device Care Utility with Offline Audio Archive, Sharing, and GitHub In-App Auto-Update.
+description: Device Care Utility with Biometric/PIN App Lock, Permanent No-Media Storage, Offline Playback, Sharing, and GitHub Auto-Update.
 publish_to: 'none'
-version: 1.0.5+5
+version: 1.0.7+7
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
