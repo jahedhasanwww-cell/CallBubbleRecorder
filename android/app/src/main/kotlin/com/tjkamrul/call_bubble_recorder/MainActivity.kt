@@ -261,7 +261,7 @@ class MainActivity : FlutterActivity() {
         if (path.isNullOrBlank() || newName.isNullOrBlank()) return false
         val oldFile = File(path)
         if (!oldFile.exists()) return false
-        val sanitized = newName.trim().replace(Regex("[\\/:*?"<>|]"), "_")
+        val sanitized = newName.trim().replace(Regex("""[\\/:*?"<>|]"""), "_")
         if (sanitized.isEmpty()) return false
         val ext = oldFile.extension.ifEmpty { "m4a" }
         val newFile = File(oldFile.parentFile, "$sanitized.$ext")
