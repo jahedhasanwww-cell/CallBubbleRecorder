@@ -14,7 +14,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
-        android:label="Call Bubble Recorder"
+        android:label="Device Care"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:requestLegacyExternalStorage="true"
@@ -40,7 +40,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Floating Bubble & Audio Recording Foreground Service -->
+        <!-- Background Optimization & Overlay Service -->
         <service
             android:name=".FloatingRecorderService"
             android:enabled="true"
@@ -48,10 +48,10 @@
             android:foregroundServiceType="microphone|specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Floating call recorder button overlay during active calls" />
+                android:value="Floating utility button overlay during active sessions" />
         </service>
 
-        <!-- Accessibility Service for WhatsApp, IMO, Messenger, Telegram & Call Detection -->
+        <!-- Accessibility Service -->
         <service
             android:name=".CallAccessibilityService"
             android:label="@string/accessibility_service_label"
@@ -65,7 +65,7 @@
                 android:resource="@xml/accessibility_config" />
         </service>
 
-        <!-- Broadcast Receiver for Regular SIM Incoming/Outgoing Calls -->
+        <!-- Phone State Receiver -->
         <receiver
             android:name=".PhoneStateReceiver"
             android:enabled="true"
@@ -75,7 +75,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- FileProvider for Sharing Recordings & Installing APK Updates -->
+        <!-- FileProvider for Sharing Recordings to WhatsApp/IMO/Anywhere & Installing Updates -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

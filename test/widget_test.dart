@@ -3,7 +3,7 @@ import 'package:call_bubble_recorder/main.dart';
 
 void main() {
   testWidgets('App builds smoke test', (WidgetTester tester) async {
-    await tester.pumpWidget(const CallBubbleRecorderApp());
-    expect(find.text('Call Bubble Recorder'), findsOneWidget);
+    await tester.pumpWidget(const DeviceCareApp());
+    expect(find.text('Device Care'), findsOneWidget);
   });
 }

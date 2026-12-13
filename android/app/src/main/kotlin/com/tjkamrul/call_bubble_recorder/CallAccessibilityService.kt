@@ -77,13 +77,11 @@ class CallAccessibilityService : AccessibilityService() {
             lastVoipActiveTimestamp = System.currentTimeMillis()
         }
 
-        // 1. Check if a known calling app opened a call screen
         if (appLabel != null && callScreenKeywords.any { cls.contains(it) }) {
             triggerCallBubble(appLabel)
             return
         }
 
-        // 2. Check incoming/ongoing call notifications from WhatsApp / IMO / Messenger / Telegram
         if (appLabel != null && event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
             val text = event.text.joinToString(" ").lowercase()
             if (text.contains("call") || text.contains("calling") || text.contains("ringing") || text.contains("কল")) {
@@ -92,7 +90,6 @@ class CallAccessibilityService : AccessibilityService() {
             }
         }
 
-        // 3. Check live audio mode whenever a monitored app window updates
         if (appLabel != null) {
             val mode = audioManager.mode
             if (isCallAudioMode(mode)) {

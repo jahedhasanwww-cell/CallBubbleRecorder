@@ -29,14 +29,14 @@ class UpdateService {
     final currentVersion = local['versionName'] as String;
 
     final client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 15);
+    client.connectionTimeout = const Duration(seconds: 8);
     try {
       final uri = Uri.parse(AppConfig.latestReleaseApiUrl);
-      final req = await client.getUrl(uri);
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 8));
       req.headers.set('Accept', 'application/vnd.github+json');
-      req.headers.set('User-Agent', 'CallBubbleRecorder-Updater');
+      req.headers.set('User-Agent', 'DeviceCare-Updater');
 
-      final res = await req.close();
+      final res = await req.close().timeout(const Duration(seconds: 10));
       if (res.statusCode != 200) {
         throw Exception('GitHub Release পাওয়া যায়নি (HTTP ${res.statusCode})');
       }
@@ -77,6 +77,8 @@ class UpdateService {
         sizeBytes: apkSize,
         hasUpdate: isNewer,
       );
+    } on SocketException {
+      throw Exception('ইন্টারনেট সংযোগ নেই (অফলাইন মোডে সব রেকর্ডিং শোনা ও শেয়ার করা যাবে)');
     } finally {
       client.close();
     }
@@ -97,7 +99,7 @@ class UpdateService {
     client.connectionTimeout = const Duration(seconds: 25);
     try {
       final req = await client.getUrl(Uri.parse(info.downloadUrl));
-      req.headers.set('User-Agent', 'CallBubbleRecorder-Updater');
+      req.headers.set('User-Agent', 'DeviceCare-Updater');
       final res = await req.close();
 
       if (res.statusCode != 200) {

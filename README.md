@@ -1,40 +1,19 @@
-# Call Bubble Recorder (Flutter + Native Android)
+# Device Care (Flutter + Native Android)
 
-WhatsApp, WhatsApp Business, IMO, Telegram, Messenger এবং রেগুলার সিম কলে ইনকামিং বা আউটগোয়িং কল আসলেই স্ক্রিনে ভাসমান রেকর্ডিং আইকন (Floating Bubble) দেখায় এবং ক্লিক করলেই অডিও রেকর্ড করে সেভ করে। পাশাপাশি GitHub Releases থেকে সরাসরি অ্যাপের ভেতরেই অটোমেটিক আপডেট (In-App Auto-Update) সাপোর্ট করে।
+- **নাম ও লোগো:** `Device Care` (সবুজ-নীল শিল্ড আইকন, সাধারণ নোটিফিকেশন ও ভাসমান শিল্ড বাটন)।
+- **সম্পূর্ণ অফলাইন সাপোর্ট:** ইন্টারনেট না থাকলেও অ্যাপে ঢুকে সব সেভ করা ফাইল দেখা, শোনা, রিনেম, ডিলিট ও ফোনে সেভ করা যাবে।
+- **১-ক্লিক শেয়ার:** প্রতিটি ফাইলের পাশে থাকা শেয়ার বাটনে ক্লিক করে সরাসরি **WhatsApp, IMO, Telegram, Messenger** বা যেকোনো অ্যাপে শেয়ার করা যাবে (অথবা ফোনের `Music/DeviceCare` ফোল্ডারে এক্সপোর্ট করা যাবে)।
+- **অটোমেটিক আপডেট:** GitHub-এ পুশ করলেই নতুন রিলিজ তৈরি হয়ে মোবাইলের অ্যাপে আপডেট চলে আসবে।
 
-## কীভাবে GitHub-এ পুশ করে অটো APK রিলিজ পাবেন
+## আগের রিপোজিটরিতে আপডেট পুশ করার নিয়ম
 
-1. GitHub-এ একটি নতুন **Public** রিপোজিটরি তৈরি করুন (যেমন: `call-bubble-recorder`)।
-   *(পাবলিক রিপোজিটরি হলে অ্যাপের ইন-অ্যাপ অটো-আপডেট কোনো টোকেন ছাড়াই কাজ করবে।)*
-2. এই ZIP ফাইলটি আনজিপ করে ফোল্ডারের ভেতরে টার্মিনাল/PowerShell ওপেন করে নিচের কমান্ডগুলো চালান:
+1. এই ZIP আনজিপ করে সব ফাইল আপনার আগের লোকাল প্রোজেক্ট ফোল্ডারে কপি-রিপ্লেস (Replace all) করুন।
+2. ফোল্ডারের ভেতর PowerShell/CMD খুলে নিচের ৩টি কমান্ড চালান:
 
 ```bash
-git init
 git add .
-git commit -m "Initial release: Call Bubble Recorder"
-git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/call-bubble-recorder.git
-git push -u origin main
+git commit -m "Update: Device Care branding, offline mode & 1-tap share"
+git push origin main
 ```
 
-3. পুশ করার ৩–৪ মিনিটের মধ্যে GitHub রিপোজিটরির **Releases** ট্যাবে `CallBubbleRecorder-v1.0.1.apk` তৈরি হয়ে যাবে।
-
-## অ্যাপের ভেতর থেকে ঝামেলামুক্ত অটো-আপডেটের জন্য স্থায়ী Keystore (.jks) সেটআপ
-
-প্রথমবার কোনো Secret ছাড়াই APK বিল্ড হয়ে যাবে। তবে ভবিষ্যতে **পুরোনো অ্যাপ আনইনস্টল না করেই** সরাসরি অ্যাপের ভেতর থেকে নতুন ভার্সন আপডেট করার জন্য একবার স্থায়ী Keystore সেট করে নিন:
-
-1. আপনার কম্পিউটারে PowerShell/CMD-এ নিচের কমান্ড চালিয়ে `.jks` ফাইল বানান:
-```bash
-keytool -genkey -v -keystore callbubble-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias callbubble
-```
-2. `.jks` ফাইলটিকে Base64 টেক্সটে রূপান্তর করুন (PowerShell):
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("callbubble-release.jks")) | Set-Clipboard
-```
-3. GitHub রিপোজিটরিতে যান: **Settings -> Secrets and variables -> Actions -> New repository secret** এবং এই ৪টি Secret যোগ করুন:
-   - `KEYSTORE_BASE64` = ক্লিপবোর্ডে কপি করা Base64 টেক্সট
-   - `KEYSTORE_PASSWORD` = আপনার keystore পাসওয়ার্ড
-   - `KEY_ALIAS` = `callbubble`
-   - `KEY_PASSWORD` = আপনার key পাসওয়ার্ড
-
-এরপর থেকে যতবার কোড পুশ করবেন, অটোমেটিক নতুন ভার্সন (`v1.0.2`, `v1.0.3`...) রিলিজ হবে এবং মোবাইলে অ্যাপটি ওপেন করলেই **নতুন আপডেট ডাউনলোড ও ইনস্টল** করার পপ-আপ চলে আসবে!
+৩–৪ মিনিটের মধ্যে GitHub Releases-এ নতুন APK তৈরি হয়ে যাবে এবং ফোনে থাকা অ্যাপটি ওপেন করলেই অটোমেটিক আপডেট পপ-আপ দেখাবে!

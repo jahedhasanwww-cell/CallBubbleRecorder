@@ -1,4 +1,4 @@
-name: Build & Release Call Bubble Recorder APK
+name: Build & Release Device Care APK
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
       release_notes:
         description: 'Release Notes (optional)'
         required: false
-        default: 'নতুন আপডেট ও বাগ ফিক্স।'
+        default: 'Device Care আপডেট ও বাগ ফিক্স।'
 
 permissions:
   contents: write
@@ -60,7 +60,7 @@ jobs:
           BUILD_NUMBER="${{ github.run_number }}"
           echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_ENV
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> $GITHUB_ENV
-          echo "Building version v$VERSION_NAME (Build $BUILD_NUMBER) for ${{ github.repository }}"
+          echo "Building Device Care v$VERSION_NAME (Build $BUILD_NUMBER) for ${{ github.repository }}"
 
       - name: Install Flutter packages
         run: flutter pub get
@@ -74,17 +74,17 @@ jobs:
 
       - name: Rename APK for Release
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk "CallBubbleRecorder-v${VERSION_NAME}.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "DeviceCare-v${VERSION_NAME}.apk"
 
       - name: Publish APK to GitHub Releases (Triggers In-App Auto-Update)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION_NAME }}
-          name: Call Bubble Recorder v${{ env.VERSION_NAME }}
+          name: Device Care v${{ env.VERSION_NAME }}
           make_latest: true
           body: |
-            ## Call Bubble Recorder v${{ env.VERSION_NAME }}
+            ## Device Care v${{ env.VERSION_NAME }}
             - Commit: ${{ github.event.head_commit.message || github.event.inputs.release_notes || 'Auto release build' }}
             - Signed with permanent keystore: ${{ env.SIGNED_RELEASE }}
-            - সরাসরি মোবাইলে ডাউনলোড করে ইনস্টল করুন, অথবা অ্যাপের ভেতর থেকে "আপডেট করুন" বাটনে ক্লিক করুন।
-          files: CallBubbleRecorder-v${{ env.VERSION_NAME }}.apk
+            - নতুন Device Care নাম ও লোগো, সম্পূর্ণ অফলাইন অডিও প্লেয়ার এবং ১-ক্লিক WhatsApp/IMO শেয়ার সুবিধা।
+          files: DeviceCare-v${{ env.VERSION_NAME }}.apk

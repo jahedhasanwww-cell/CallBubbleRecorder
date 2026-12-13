@@ -15,11 +15,9 @@ def patch_gradle_kts(path):
     with open(path, "r", encoding="utf-8") as f:
         text = f.read()
 
-    # Ensure minSdk = 24
     text = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", text)
     text = re.sub(r"minSdk\s*=\s*\d+", "minSdk = 24", text)
 
-    # Ensure applicationId
     text = re.sub(
         r'applicationId\s*=\s*"[^"]+"',
         'applicationId = "com.tjkamrul.call_bubble_recorder"',

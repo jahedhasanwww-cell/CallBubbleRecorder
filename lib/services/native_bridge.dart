@@ -111,6 +111,10 @@ class NativeBridge {
     return (await _channel.invokeMethod<bool>('shareRecording', {'path': path})) ?? false;
   }
 
+  static Future<String> exportRecording(String path) async {
+    return (await _channel.invokeMethod<String>('exportRecording', {'path': path})) ?? 'ERROR';
+  }
+
   static Future<bool> playAudio(String path) async {
     return (await _channel.invokeMethod<bool>('playAudio', {'path': path})) ?? false;
   }
@@ -143,8 +147,8 @@ class NativeBridge {
   static Future<Map<String, dynamic>> getAppVersion() async {
     final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getAppVersion');
     return {
-      'versionName': (res?['versionName'] ?? '1.0.0').toString(),
-      'versionCode': (res?['versionCode'] as num?)?.toInt() ?? 1,
+      'versionName': (res?['versionName'] ?? '1.0.5').toString(),
+      'versionCode': (res?['versionCode'] as num?)?.toInt() ?? 5,
     };
   }
 

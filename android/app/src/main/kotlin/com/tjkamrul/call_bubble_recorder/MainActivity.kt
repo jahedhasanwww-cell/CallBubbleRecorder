@@ -2,13 +2,17 @@ package com.tjkamrul.call_bubble_recorder
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
+import android.provider.MediaStore
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.core.app.ActivityCompat
@@ -122,6 +126,10 @@ class MainActivity : FlutterActivity() {
                     val path = call.argument<String>("path")
                     result.success(shareRecording(path))
                 }
+                "exportRecording" -> {
+                    val path = call.argument<String>("path")
+                    result.success(exportRecordingToMusic(path))
+                }
                 "playAudio" -> {
                     val path = call.argument<String>("path") ?: ""
                     result.success(playerHelper.play(path))
@@ -212,20 +220,26 @@ class MainActivity : FlutterActivity() {
 
     private fun listRecordings(): List<Map<String, Any>> {
         val dir = AppPrefs.getRecordingsDir(this)
-        val files = dir.listFiles { f -> f.isFile && (f.name.endsWith(".m4a") || f.name.endsWith(".mp3") || f.name.endsWith(".aac")) }
-            ?: return emptyList()
+        val files = dir.listFiles { f ->
+            f.isFile && f.length() > 0L &&
+                (f.name.endsWith(".m4a", ignoreCase = true) ||
+                    f.name.endsWith(".mp3", ignoreCase = true) ||
+                    f.name.endsWith(".aac", ignoreCase = true))
+        } ?: return emptyList()
 
         val sorted = files.sortedByDescending { it.lastModified() }
         val list = mutableListOf<Map<String, Any>>()
 
         for (file in sorted) {
             var durationMs = 0L
+            val retriever = MediaMetadataRetriever()
             try {
-                val retriever = MediaMetadataRetriever()
                 retriever.setDataSource(file.absolutePath)
                 durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                retriever.release()
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            } finally {
+                try { retriever.release() } catch (_: Exception) {}
+            }
 
             val appSource = detectSourceFromFilename(file.name)
             list.add(
@@ -261,7 +275,7 @@ class MainActivity : FlutterActivity() {
         if (path.isNullOrBlank() || newName.isNullOrBlank()) return false
         val oldFile = File(path)
         if (!oldFile.exists()) return false
-        val sanitized = newName.trim().replace(Regex("[\\/:*?"<>|]"), "_")
+        val sanitized = newName.trim().replace(Regex("""[\\/:*?"<>|]"""), "_")
         if (sanitized.isEmpty()) return false
         val ext = oldFile.extension.ifEmpty { "m4a" }
         val newFile = File(oldFile.parentFile, "$sanitized.$ext")
@@ -272,21 +286,90 @@ class MainActivity : FlutterActivity() {
         return oldFile.renameTo(newFile)
     }
 
+    /**
+     * Robust share implementation compatible with WhatsApp, IMO, Telegram, Messenger, Bluetooth, etc.
+     * Uses ClipData + explicit URI read permissions for all resolved target apps.
+     */
     private fun shareRecording(path: String?): Boolean {
         if (path.isNullOrBlank()) return false
         val file = File(path)
         if (!file.exists()) return false
         return try {
             val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "audio/mp4"
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "audio/*"
                 putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, file.nameWithoutExtension)
+                putExtra(Intent.EXTRA_TITLE, file.name)
+                clipData = ClipData.newUri(contentResolver, file.name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            startActivity(Intent.createChooser(intent, "রেকর্ডিং শেয়ার করুন"))
+
+            // Explicitly grant URI read permission to every compatible receiver (fixes IMO & OEM share sheets)
+            val resInfoList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.queryIntentActivities(
+                    sendIntent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.queryIntentActivities(sendIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            }
+            for (resolveInfo in resInfoList) {
+                val targetPkg = resolveInfo.activityInfo?.packageName ?: continue
+                try {
+                    grantUriPermission(targetPkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Exception) {}
+            }
+
+            val chooser = Intent.createChooser(sendIntent, "শেয়ার করুন (WhatsApp / IMO / অন্যান্য)").apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(chooser)
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    /**
+     * Copies a local recording to the phone's public Music/DeviceCare folder via MediaStore
+     * so it can also be browsed from any File Manager or attached directly inside IMO/WhatsApp.
+     */
+    private fun exportRecordingToMusic(path: String?): String {
+        if (path.isNullOrBlank()) return "ERROR"
+        val file = File(path)
+        if (!file.exists()) return "NOT_FOUND"
+
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Audio.Media.DISPLAY_NAME, file.name)
+                    put(MediaStore.Audio.Media.MIME_TYPE, "audio/mp4")
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/DeviceCare")
+                    put(MediaStore.Audio.Media.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return "ERROR"
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    file.inputStream().use { input -> input.copyTo(out) }
+                }
+                values.clear()
+                values.put(MediaStore.Audio.Media.IS_PENDING, 0)
+                contentResolver.update(uri, values, null, null)
+                "Music/DeviceCare/${file.name}"
+            } else {
+                val musicDir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                    "DeviceCare"
+                )
+                if (!musicDir.exists()) musicDir.mkdirs()
+                val dest = File(musicDir, file.name)
+                file.copyTo(dest, overwrite = true)
+                "Music/DeviceCare/${file.name}"
+            }
+        } catch (_: Exception) {
+            "ERROR"
         }
     }
 
@@ -305,11 +388,11 @@ class MainActivity : FlutterActivity() {
                 pInfo.versionCode.toLong()
             }
             mapOf(
-                "versionName" to (pInfo.versionName ?: "1.0.0"),
+                "versionName" to (pInfo.versionName ?: "1.0.5"),
                 "versionCode" to code
             )
         } catch (_: Exception) {
-            mapOf("versionName" to "1.0.0", "versionCode" to 1L)
+            mapOf("versionName" to "1.0.5", "versionCode" to 5L)
         }
     }
 

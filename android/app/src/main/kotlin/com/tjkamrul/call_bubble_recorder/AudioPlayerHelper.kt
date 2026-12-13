@@ -1,5 +1,6 @@
 package com.tjkamrul.call_bubble_recorder
 
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import java.io.File
 
@@ -10,10 +11,16 @@ class AudioPlayerHelper {
 
     fun play(path: String): Boolean {
         val file = File(path)
-        if (!file.exists()) return false
+        if (!file.exists() || file.length() == 0L) return false
         stop()
         return try {
             val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
             mp.setDataSource(path)
             mp.prepare()
             mp.start()

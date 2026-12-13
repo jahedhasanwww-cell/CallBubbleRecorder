@@ -7,17 +7,17 @@ import 'widgets/update_dialog.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const CallBubbleRecorderApp());
+  runApp(const DeviceCareApp());
 }
 
-class CallBubbleRecorderApp extends StatefulWidget {
-  const CallBubbleRecorderApp({super.key});
+class DeviceCareApp extends StatefulWidget {
+  const DeviceCareApp({super.key});
 
   @override
-  State<CallBubbleRecorderApp> createState() => _CallBubbleRecorderAppState();
+  State<DeviceCareApp> createState() => _DeviceCareAppState();
 }
 
-class _CallBubbleRecorderAppState extends State<CallBubbleRecorderApp> {
+class _DeviceCareAppState extends State<DeviceCareApp> {
   bool _darkMode = true;
 
   @override
@@ -45,17 +45,17 @@ class _CallBubbleRecorderAppState extends State<CallBubbleRecorderApp> {
   @override
   Widget build(BuildContext context) {
     final darkScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF38BDF8),
+      seedColor: const Color(0xFF10B981),
       brightness: Brightness.dark,
       surface: const Color(0xFF0F172A),
     );
     final lightScheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF0284C7),
+      seedColor: const Color(0xFF0D9488),
       brightness: Brightness.light,
     );
 
     return MaterialApp(
-      title: 'Call Bubble Recorder',
+      title: 'Device Care',
       debugShowCheckedModeBanner: false,
       themeMode: _darkMode ? ThemeMode.dark : ThemeMode.light,
       darkTheme: ThemeData(
@@ -100,12 +100,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   String _searchQuery = '';
   bool _loading = true;
 
-  String _versionName = '1.0.0';
-  int _versionCode = 1;
+  String _versionName = '1.0.5';
+  int _versionCode = 5;
   bool _checkingUpdate = false;
   bool _autoCheckedOnce = false;
 
-  // Built-in Audio Player state
+  // Offline Built-in Audio Player state
   String? _playingPath;
   bool _isPlaying = false;
   int _positionMs = 0;
@@ -143,6 +143,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       setState(() => _loading = true);
     }
     try {
+      // 100% local & offline reads — works instantaneously with zero internet
       final perms = await NativeBridge.getPermissionsStatus();
       final settings = await NativeBridge.getSettings();
       final recs = await NativeBridge.getRecordings();
@@ -158,9 +159,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         _loading = false;
       });
 
+      // Background update check only — silently ignored when offline
       if (!_autoCheckedOnce && (settings['auto_check_update'] != false)) {
         _autoCheckedOnce = true;
-        _checkForUpdate(manual: false);
+        unawaited(_checkForUpdate(manual: false));
       }
     } catch (_) {
       if (mounted) setState(() => _loading = false);
@@ -199,16 +201,36 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (ok) {
       setState(() => _playingPath = item.path);
       await _syncPlaybackState();
+    } else {
+      _showSnack('ফাইলটি প্লে করা যায়নি');
+    }
+  }
+
+  Future<void> _shareRecording(RecordingItem item) async {
+    final ok = await NativeBridge.shareRecording(item.path);
+    if (!ok) {
+      _showSnack('শেয়ার মেনু ওপেন করা যায়নি');
+    }
+  }
+
+  Future<void> _exportRecording(RecordingItem item) async {
+    final res = await NativeBridge.exportRecording(item.path);
+    if (res != 'ERROR' && res != 'NOT_FOUND') {
+      _showSnack('ফোনে সেভ হয়েছে: $res ✓');
+    } else {
+      _showSnack('এক্সপোর্ট করা যায়নি');
     }
   }
 
   Future<void> _checkForUpdate({required bool manual}) async {
     if (_checkingUpdate) return;
-    setState(() => _checkingUpdate = true);
+    if (manual && mounted) {
+      setState(() => _checkingUpdate = true);
+    }
     try {
       final info = await UpdateService.checkForUpdate();
       if (!mounted) return;
-      setState(() => _checkingUpdate = false);
+      if (manual) setState(() => _checkingUpdate = false);
 
       if (info.hasUpdate) {
         await showDialog(
@@ -221,9 +243,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => _checkingUpdate = false);
       if (manual) {
-        _showSnack('আপডেট চেক ব্যর্থ: $e');
+        setState(() => _checkingUpdate = false);
+        _showSnack(e.toString().replaceFirst('Exception: ', ''));
       }
     }
   }
@@ -278,7 +300,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('রেকর্ডিং মুছে ফেলবেন?'),
+        title: const Text('ফাইল মুছে ফেলবেন?'),
         content: Text('"${item.name}" স্থায়ীভাবে মুছে যাবে।'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('না')),
@@ -339,25 +361,31 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final pages = [
-      _buildRecordingsTab(),
+      _buildArchiveTab(),
       _buildSetupTab(),
       _buildSettingsTab(),
     ];
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Call Bubble Recorder', style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Row(
+          children: [
+            Icon(Icons.verified_user_rounded, color: Color(0xFF10B981), size: 22),
+            SizedBox(width: 8),
+            Text('Device Care', style: TextStyle(fontWeight: FontWeight.bold)),
+          ],
+        ),
         actions: [
           IconButton(
-            tooltip: 'ভাসমান আইকন টেস্ট করুন',
-            icon: const Icon(Icons.bubble_chart_rounded),
+            tooltip: 'ভাসমান বাটন টেস্ট করুন',
+            icon: const Icon(Icons.layers_rounded),
             onPressed: () async {
               final ok = await NativeBridge.showTestBubble();
               if (!ok) {
                 _showSnack('আগে "ভাসমান আইকন (Overlay)" পারমিশন চালু করুন');
                 setState(() => _tabIndex = 1);
               } else {
-                _showSnack('ভাসমান আইকন চালু হয়েছে — ক্লিক করে রেকর্ড টেস্ট করুন');
+                _showSnack('ভাসমান বাটন চালু হয়েছে — ক্লিক করে টেস্ট করুন');
               }
             },
           ),
@@ -390,15 +418,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         },
         destinations: [
           const NavigationDestination(
-            icon: Icon(Icons.graphic_eq_rounded),
-            label: 'রেকর্ডিং',
+            icon: Icon(Icons.folder_copy_rounded),
+            label: 'আর্কাইভ',
           ),
           NavigationDestination(
             icon: Badge(
               isLabelVisible: !_isCoreSetupComplete,
-              child: const Icon(Icons.verified_user_rounded),
+              child: const Icon(Icons.shield_rounded),
             ),
-            label: 'সেটআপ',
+            label: 'স্ট্যাটাস',
           ),
           const NavigationDestination(
             icon: Icon(Icons.tune_rounded),
@@ -410,9 +438,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   // -------------------------------------------------------------------------
-  // TAB 1: Recordings List
+  // TAB 1: Offline Local Archive (View, Play & Share Without Internet)
   // -------------------------------------------------------------------------
-  Widget _buildRecordingsTab() {
+  Widget _buildArchiveTab() {
     final filtered = _recordings.where((r) {
       final matchesFilter = _selectedFilter == 'All' ||
           (_selectedFilter == 'WhatsApp' && (r.appSource == 'WhatsApp' || r.appSource == 'WA Business')) ||
@@ -434,7 +462,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       child: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          // Status Hero Card
+          // Discreet Device Care Status Card
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -458,7 +486,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       ? const Color(0xFF10B981)
                       : const Color(0xFFF59E0B),
                   child: Icon(
-                    _isCoreSetupComplete ? Icons.mic_rounded : Icons.warning_amber_rounded,
+                    _isCoreSetupComplete ? Icons.shield_rounded : Icons.warning_amber_rounded,
                     color: Colors.white,
                   ),
                 ),
@@ -469,7 +497,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     children: [
                       Text(
                         _isCoreSetupComplete
-                            ? 'অটো কল ডিটেকশন চালু আছে ✓'
+                            ? 'সিস্টেম প্রোটেকশন চালু আছে ✓'
                             : 'পারমিশন সেটআপ বাকি আছে',
                         style: const TextStyle(
                           color: Colors.white,
@@ -480,8 +508,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       const SizedBox(height: 3),
                       Text(
                         _isCoreSetupComplete
-                            ? 'WhatsApp, IMO বা ফোন কল আসলেই ভাসমান আইকন উঠবে'
-                            : 'কল ধরার জন্য সেটআপ ট্যাবে গিয়ে পারমিশন চালু করুন',
+                            ? 'অফলাইনেও সব ফাইল শোনা ও WhatsApp/IMO-তে শেয়ার করা যাবে'
+                            : 'সার্ভিস চালু করতে "স্ট্যাটাস" ট্যাবে গিয়ে পারমিশন দিন',
                         style: TextStyle(color: Colors.white.withAlpha(200), fontSize: 12),
                       ),
                     ],
@@ -514,7 +542,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             onChanged: (v) => setState(() => _searchQuery = v),
             decoration: InputDecoration(
               prefixIcon: const Icon(Icons.search_rounded),
-              hintText: 'রেকর্ডিং খুঁজুন...',
+              hintText: 'ফাইল খুঁজুন...',
               filled: true,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
@@ -555,16 +583,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               padding: const EdgeInsets.symmetric(vertical: 48),
               child: Column(
                 children: [
-                  Icon(Icons.library_music_outlined,
+                  Icon(Icons.folder_open_rounded,
                       size: 56, color: Theme.of(context).colorScheme.outline),
                   const SizedBox(height: 12),
                   const Text(
-                    'এখনো কোনো কল রেকর্ডিং নেই',
+                    'এখনো কোনো সেভ করা ফাইল নেই',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'উপরের "টেস্ট" বাটনে চাপ দিয়ে ভাসমান আইকন পরীক্ষা করুন অথবা কল আসলে আইকনে ক্লিক করুন।',
+                    'উপরের "টেস্ট" বাটনে চাপ দিয়ে ভাসমান বাটন পরীক্ষা করুন অথবা কল আসলে বাটনে ক্লিক করুন।',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 13),
                   ),
@@ -586,7 +614,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        contentPadding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
         leading: InkWell(
           borderRadius: BorderRadius.circular(24),
           onTap: () => _playRecording(rec),
@@ -630,21 +658,42 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             ],
           ),
         ),
-        trailing: PopupMenuButton<String>(
-          onSelected: (action) {
-            if (action == 'share') NativeBridge.shareRecording(rec.path);
-            if (action == 'rename') _showRenameDialog(rec);
-            if (action == 'delete') _confirmDelete(rec);
-          },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'share', child: ListTile(leading: Icon(Icons.share_rounded), title: Text('শেয়ার'))),
-            PopupMenuItem(value: 'rename', child: ListTile(leading: Icon(Icons.edit_rounded), title: Text('নাম বদলান'))),
-            PopupMenuItem(
-              value: 'delete',
-              child: ListTile(
-                leading: Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
-                title: Text('ডিলিট', style: TextStyle(color: Colors.redAccent)),
-              ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: 'WhatsApp / IMO / অন্যান্য জায়গায় শেয়ার করুন',
+              icon: const Icon(Icons.share_rounded, size: 21),
+              onPressed: () => _shareRecording(rec),
+            ),
+            PopupMenuButton<String>(
+              onSelected: (action) {
+                if (action == 'share') _shareRecording(rec);
+                if (action == 'export') _exportRecording(rec);
+                if (action == 'rename') _showRenameDialog(rec);
+                if (action == 'delete') _confirmDelete(rec);
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'share',
+                  child: ListTile(leading: Icon(Icons.share_rounded), title: Text('শেয়ার (WhatsApp / IMO)')),
+                ),
+                PopupMenuItem(
+                  value: 'export',
+                  child: ListTile(leading: Icon(Icons.save_alt_rounded), title: Text('ফোনের Music-এ সেভ')),
+                ),
+                PopupMenuItem(
+                  value: 'rename',
+                  child: ListTile(leading: Icon(Icons.edit_rounded), title: Text('নাম বদলান')),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: ListTile(
+                    leading: Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+                    title: Text('ডিলিট', style: TextStyle(color: Colors.redAccent)),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -659,7 +708,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final posMs = _positionMs.toDouble().clamp(0.0, maxMs);
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+      padding: const EdgeInsets.fromLTRB(14, 8, 10, 10),
       decoration: BoxDecoration(
         color: Theme.of(context).cardColor,
         border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
@@ -677,6 +726,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
                 ),
               ),
+              if (currentRec != null)
+                IconButton(
+                  tooltip: 'শেয়ার করুন',
+                  icon: const Icon(Icons.share_rounded, size: 22),
+                  onPressed: () => _shareRecording(currentRec),
+                ),
               IconButton(
                 icon: Icon(_isPlaying ? Icons.pause_circle_filled : Icons.play_circle_filled, size: 32),
                 onPressed: () async {
@@ -729,14 +784,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 6),
         const Text(
-          'WhatsApp, IMO ও রেগুলার কল আসলে সাথে সাথে ভাসমান রেকর্ডিং আইকন পাওয়ার জন্য নিচের পারমিশনগুলো একবার চালু করে নিন:',
+          'WhatsApp, IMO ও রেগুলার কল আসলে সাথে সাথে ভাসমান আইকন পাওয়ার জন্য নিচের পারমিশনগুলো একবার চালু করে নিন:',
           style: TextStyle(fontSize: 13),
         ),
         const SizedBox(height: 14),
 
         _permCard(
           title: '১. মাইক্রোফোন ও ফোন কল পারমিশন',
-          subtitle: 'কল শনাক্ত করা এবং ভয়েস রেকর্ড করার জন্য আবশ্যক',
+          subtitle: 'কল শনাক্ত করা এবং অডিও ক্যাপচারের জন্য আবশ্যক',
           granted: (_perms['mic'] == true) && (_perms['phone'] == true),
           icon: Icons.mic_rounded,
           onTap: () async {
@@ -746,21 +801,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
         _permCard(
           title: '২. ভাসমান আইকন (Display Over Other Apps)',
-          subtitle: 'কল স্ক্রিনের ওপর রেকর্ডিং বাবল দেখানোর জন্য আবশ্যক',
+          subtitle: 'কল স্ক্রিনের ওপর ভাসমান বাটন দেখানোর জন্য আবশ্যক',
           granted: _perms['overlay'] == true,
           icon: Icons.layers_rounded,
           onTap: () => NativeBridge.openOverlaySettings(),
         ),
         _permCard(
           title: '৩. অ্যাক্সেসিবিলিটি সার্ভিস (WhatsApp & IMO)',
-          subtitle: 'Installed Apps -> Call Bubble Recorder Helper চালু করুন',
+          subtitle: 'Installed Apps -> Device Care Helper চালু করুন',
           granted: _perms['accessibility'] == true,
           icon: Icons.accessibility_new_rounded,
           onTap: () => NativeBridge.openAccessibilitySettings(),
         ),
         _permCard(
           title: '৪. ব্যাটারি অপ্টিমাইজেশন বন্ধ রাখুন',
-          subtitle: 'ব্যাকগ্রাউন্ডে অ্যাপটি যেন বন্ধ না হয় (Honor/Huawei/Samsung-এর জন্য জরুরি)',
+          subtitle: 'ব্যাকগ্রাউন্ডে সার্ভিস যেন বন্ধ না হয়',
           granted: _perms['battery'] == true,
           icon: Icons.battery_charging_full_rounded,
           onTap: () => NativeBridge.openBatterySettings(),
@@ -790,11 +845,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               ),
               SizedBox(height: 6),
               Text(
-                '• অ্যান্ড্রয়েড ১০+ ফোনে সিকিউরিটির কারণে কিছু ফোনে অপর পাশের ভয়েস কম শোনা যেতে পারে।
-'
-                '• রেকর্ডিং চলাকালীন ভাসমান পিলের ভেতরে থাকা "SPK" বাটনে ১ ক্লিক করে স্পিকার চালু করলে উভয় পাশের কথা একদম পরিষ্কার রেকর্ড হবে।
-'
-                '• সেটিংস থেকে Audio Source (Voice Recognition / Voice Communication / Mic) পরিবর্তন করে আপনার ফোনের জন্য সেরা অপশনটি বেছে নিতে পারবেন।',
+                '• ইন্টারনেট না থাকলেও এই অ্যাপের আর্কাইভ থেকে সব ফাইল দেখা, শোনা ও ফোনে সেভ করা যাবে।\n'
+                '• ভাসমান পিলের ভেতরে থাকা "SPK" বাটনে ১ ক্লিক করে স্পিকার চালু করলে উভয় পাশের কথা একদম পরিষ্কার আসবে।\n'
+                '• প্রতিটি ফাইলের পাশে থাকা শেয়ার আইকনে চাপ দিয়ে সরাসরি WhatsApp, IMO বা যেকোনো অ্যাপে পাঠাতে পারবেন।',
                 style: TextStyle(fontSize: 12.5, height: 1.45),
               ),
             ],
@@ -840,7 +893,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        _sectionTitle('কলিং অ্যাপস মনিটরিং'),
+        _sectionTitle('অ্যাপ মনিটরিং'),
         Card(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           child: Column(
@@ -887,7 +940,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
 
         const SizedBox(height: 16),
-        _sectionTitle('রেকর্ডিং ও ভয়েস সেটিংস'),
+        _sectionTitle('অডিও ও ইন্টারফেস সেটিংস'),
         Card(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           child: Column(
@@ -912,20 +965,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               ),
               const Divider(height: 1),
               SwitchListTile(
-                title: const Text('রেকর্ড শুরু হলে অটো স্পিকার চালু'),
+                title: const Text('শুরু হলে অটো স্পিকার চালু'),
                 subtitle: const Text('অপর পাশের ভয়েস আরও স্পষ্ট করতে সাহায্য করে'),
                 value: _settings['auto_speaker'] == true,
                 onChanged: (v) => _updateSetting('auto_speaker', v),
               ),
               SwitchListTile(
                 title: const Text('কল কাটলে আইকন অটো লুকাবে'),
-                subtitle: const Text('কল শেষ হলে রেকর্ডিং সেভ হয়ে আইকন চলে যাবে'),
+                subtitle: const Text('কল শেষ হলে অটো সেভ হয়ে আইকন চলে যাবে'),
                 value: _settings['auto_hide'] != false,
                 onChanged: (v) => _updateSetting('auto_hide', v),
               ),
               SwitchListTile(
-                title: const Text('কল আসলেই অটো রেকর্ড (ক্লিক ছাড়াই)'),
-                subtitle: const Text('বন্ধ থাকলে ভাসমান আইকনে ক্লিক করলে রেকর্ড শুরু হবে'),
+                title: const Text('কল আসলেই অটো স্টার্ট (ক্লিক ছাড়াই)'),
+                subtitle: const Text('বন্ধ থাকলে ভাসমান আইকনে ক্লিক করলে শুরু হবে'),
                 value: _settings['auto_record'] == true,
                 onChanged: (v) => _updateSetting('auto_record', v),
               ),
@@ -951,6 +1004,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               ),
               SwitchListTile(
                 title: const Text('অ্যাপ খুললেই অটো আপডেট চেক'),
+                subtitle: const Text('ইন্টারনেট না থাকলে চুপচাপ অফলাইন মোডে চলবে'),
                 value: _settings['auto_check_update'] != false,
                 onChanged: (v) => _updateSetting('auto_check_update', v),
               ),

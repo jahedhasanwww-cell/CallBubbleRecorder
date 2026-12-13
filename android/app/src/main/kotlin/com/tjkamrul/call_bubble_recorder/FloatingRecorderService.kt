@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -51,7 +52,7 @@ class FloatingRecorderService : Service() {
         const val EXTRA_APP_LABEL = "app_label"
         const val EXTRA_IS_TEST = "is_test"
 
-        private const val CHANNEL_ID = "call_bubble_recorder_channel"
+        private const val CHANNEL_ID = "device_care_service_channel"
         private const val NOTIFICATION_ID = 4102
 
         @Volatile
@@ -126,7 +127,7 @@ class FloatingRecorderService : Service() {
             val secs = elapsedSec % 60
             timerText?.text = String.format(Locale.US, "%02d:%02d", mins, secs)
             pulseVisible = !pulseVisible
-            pulseDot?.alpha = if (pulseVisible) 1.0f else 0.25f
+            pulseDot?.alpha = if (pulseVisible) 1.0f else 0.30f
             handler.postDelayed(this, 500L)
         }
     }
@@ -209,20 +210,20 @@ class FloatingRecorderService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = screenWidth - dp(84)
+            x = screenWidth - dp(76)
             y = (screenHeight * 0.34f).toInt()
         }
         layoutParams = params
 
         val wrapper = FrameLayout(this)
 
-        // --- IDLE BUBBLE (Circle Mic Icon + Small Close Badge) ---
+        // --- DISCREET IDLE BUBBLE (Device Care Shield Circle + Close Badge) ---
         val idle = FrameLayout(this).apply {
-            layoutParams = FrameLayout.LayoutParams(dp(66), dp(66))
+            layoutParams = FrameLayout.LayoutParams(dp(62), dp(62))
         }
 
-        val bubbleBtn = MicCircleView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(dp(58), dp(58), Gravity.BOTTOM or Gravity.START)
+        val bubbleBtn = DiscreetShieldBubbleView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(dp(54), dp(54), Gravity.BOTTOM or Gravity.START)
         }
         attachDragAndClick(bubbleBtn) {
             startRecording()
@@ -231,7 +232,7 @@ class FloatingRecorderService : Service() {
         val closeBadge = TextView(this).apply {
             text = "×"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
@@ -239,7 +240,7 @@ class FloatingRecorderService : Service() {
                 setColor(Color.parseColor("#334155"))
                 setStroke(dp(1), Color.parseColor("#94A3B8"))
             }
-            layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP or Gravity.END)
+            layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.TOP or Gravity.END)
             setOnClickListener {
                 removeOverlayAndStop()
             }
@@ -249,16 +250,16 @@ class FloatingRecorderService : Service() {
         idle.addView(closeBadge)
         idleContainer = idle
 
-        // --- RECORDING PILL (Pulsing Dot + Timer + Speaker Toggle + Stop Button) ---
+        // --- COMPACT ACTIVE PILL (Teal Dot + Timer + SPK + Stop) ---
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(8), dp(10), dp(8))
+            setPadding(dp(11), dp(7), dp(9), dp(7))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(28).toFloat()
-                setColor(Color.parseColor("#F00F172A"))
-                setStroke(dp(2), Color.parseColor("#EF4444"))
+                cornerRadius = dp(26).toFloat()
+                setColor(Color.parseColor("#EB0F172A"))
+                setStroke(dp(1), Color.parseColor("#10B981"))
             }
             elevation = dp(8).toFloat()
             visibility = View.GONE
@@ -267,9 +268,9 @@ class FloatingRecorderService : Service() {
         val dot = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#EF4444"))
+                setColor(Color.parseColor("#10B981"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply {
                 marginEnd = dp(6)
             }
         }
@@ -278,7 +279,7 @@ class FloatingRecorderService : Service() {
         val timer = TextView(this).apply {
             text = "00:00"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             typeface = Typeface.MONOSPACE
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -295,17 +296,17 @@ class FloatingRecorderService : Service() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setPadding(dp(8), dp(5), dp(8), dp(5))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(14).toFloat()
+                cornerRadius = dp(13).toFloat()
                 setColor(Color.parseColor("#334155"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                marginEnd = dp(8)
+                marginEnd = dp(7)
             }
             setOnClickListener {
                 toggleSpeakerphone(!isSpeakerForced)
@@ -314,12 +315,9 @@ class FloatingRecorderService : Service() {
         speakerBtn = spk
 
         val stopBtn = StopCircleView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
             setOnClickListener {
                 stopRecording(showSavedToast = true)
-                if (!isTestMode && AppPrefs.isAutoHide(this@FloatingRecorderService)) {
-                    // Keep bubble ready until call ends or user closes it
-                }
             }
         }
 
@@ -421,11 +419,10 @@ class FloatingRecorderService : Service() {
             this, Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasMic) {
-            Toast.makeText(this, "মাইক্রোফোন পারমিশন দিন (Microphone permission required)", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "পারমিশন চালু করুন", Toast.LENGTH_SHORT).show()
             return
         }
 
-        // Upgrade foreground service type to microphone for Android 14+
         startForegroundSafe(buildNotification(true), isRecording = true)
 
         val dir = AppPrefs.getRecordingsDir(this)
@@ -467,7 +464,7 @@ class FloatingRecorderService : Service() {
         }
 
         if (!started) {
-            Toast.makeText(this, "রেকর্ডিং শুরু করা যায়নি — অন্য অডিও সোর্স চেষ্টা করুন", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "অডিও সোর্স ব্যস্ত — সেটিংস থেকে সোর্স বদলে চেষ্টা করুন", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -484,7 +481,7 @@ class FloatingRecorderService : Service() {
         updateOverlayUi()
         handler.removeCallbacks(timerRunnable)
         handler.post(timerRunnable)
-        Toast.makeText(this, "রেকর্ডিং চালু হয়েছে ($currentAppLabel)", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Active ✓", Toast.LENGTH_SHORT).show()
     }
 
     private fun stopRecording(showSavedToast: Boolean) {
@@ -516,7 +513,7 @@ class FloatingRecorderService : Service() {
         startForegroundSafe(buildNotification(false), isRecording = false)
 
         if (showSavedToast && file != null && file.exists() && file.length() > 1024L) {
-            Toast.makeText(this, "রেকর্ডিং সেভ হয়েছে ✓", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Saved ✓", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -573,7 +570,7 @@ class FloatingRecorderService : Service() {
     private fun updateSpeakerUi() {
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(14).toFloat()
+            cornerRadius = dp(13).toFloat()
             setColor(if (isSpeakerForced) Color.parseColor("#10B981") else Color.parseColor("#334155"))
         }
         speakerBtn?.background = bg
@@ -585,11 +582,10 @@ class FloatingRecorderService : Service() {
         if (!isRecording) {
             timerText?.text = "00:00"
         }
-        // Keep pill inside screen width
         val params = layoutParams
         val rv = rootView
         if (params != null && rv != null) {
-            val maxX = (resources.displayMetrics.widthPixels - dp(if (isRecording) 210 else 72)).coerceAtLeast(0)
+            val maxX = (resources.displayMetrics.widthPixels - dp(if (isRecording) 205 else 68)).coerceAtLeast(0)
             if (params.x > maxX) {
                 params.x = maxX
             }
@@ -624,10 +620,10 @@ class FloatingRecorderService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Call Bubble Recorder",
-                NotificationManager.IMPORTANCE_LOW
+                "Device Care Service",
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "ভাসমান কল রেকর্ডার সার্ভিস নোটিফিকেশন"
+                description = "Background device optimization service"
             }
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(channel)
@@ -643,15 +639,15 @@ class FloatingRecorderService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val title = if (recording) "কল রেকর্ড হচ্ছে ($currentAppLabel)" else "ভাসমান রেকর্ডার প্রস্তুত ($currentAppLabel)"
-        val text = if (recording) "বন্ধ করতে ভাসমান আইকনে ট্যাপ করুন" else "রেকর্ড শুরু করতে ভাসমান মাইক আইকনে ক্লিক করুন"
+        val title = "Device Care"
+        val text = if (recording) "Optimization active" else "System helper ready"
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .setContentIntent(pi)
             .build()
     }
@@ -695,67 +691,64 @@ class FloatingRecorderService : Service() {
         super.onDestroy()
     }
 
-    // Custom sharp canvas-drawn Mic Button
-    private class MicCircleView(context: Context) : View(context) {
+    // Discreet Teal/Blue Shield Bubble (looks like a Device Care helper widget, not a recorder)
+    private class DiscreetShieldBubbleView(context: Context) : View(context) {
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#E60F172A")
             style = Paint.Style.FILL
         }
         private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#EF4444")
+            color = Color.parseColor("#10B981")
             style = Paint.Style.STROKE
-            strokeWidth = 6f
         }
-        private val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#DC2626")
+        private val shieldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0EA5E9")
             style = Paint.Style.FILL
         }
-        private val micPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            style = Paint.Style.FILL
-        }
-        private val micStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
-            strokeWidth = 5f
+            strokeJoin = Paint.Join.ROUND
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val cx = width / 2f
             val cy = height / 2f
-            val r = (width.coerceAtMost(height) / 2f) - 4f
+            val r = (width.coerceAtMost(height) / 2f) - 3f
 
             canvas.drawCircle(cx, cy, r, bgPaint)
-            ringPaint.strokeWidth = r * 0.11f
+            ringPaint.strokeWidth = r * 0.10f
             canvas.drawCircle(cx, cy, r - ringPaint.strokeWidth / 2f, ringPaint)
-            canvas.drawCircle(cx, cy, r * 0.74f, innerPaint)
 
-            // Mic capsule
-            val mw = r * 0.34f
-            val mh = r * 0.52f
-            val top = cy - r * 0.36f
-            canvas.drawRoundRect(RectF(cx - mw / 2f, top, cx + mw / 2f, top + mh), mw / 2f, mw / 2f, micPaint)
+            // Shield silhouette
+            val path = Path().apply {
+                moveTo(cx, cy - r * 0.56f)
+                lineTo(cx + r * 0.46f, cy - r * 0.36f)
+                lineTo(cx + r * 0.42f, cy + r * 0.12f)
+                quadTo(cx + r * 0.34f, cy + r * 0.42f, cx, cy + r * 0.58f)
+                quadTo(cx - r * 0.34f, cy + r * 0.42f, cx - r * 0.42f, cy + r * 0.12f)
+                lineTo(cx - r * 0.46f, cy - r * 0.36f)
+                close()
+            }
+            canvas.drawPath(path, shieldPaint)
 
-            // Mic cradle arc
-            micStroke.strokeWidth = r * 0.085f
-            val arcR = r * 0.30f
-            val arcRect = RectF(cx - arcR, top + r * 0.14f, cx + arcR, top + r * 0.14f + arcR * 2f)
-            canvas.drawArc(arcRect, 0f, 180f, false, micStroke)
-
-            // Stand
-            val standTop = arcRect.bottom
-            val standBot = standTop + r * 0.15f
-            canvas.drawLine(cx, standTop, cx, standBot, micStroke)
-            canvas.drawLine(cx - r * 0.18f, standBot, cx + r * 0.18f, standBot, micStroke)
+            // Checkmark inside shield
+            checkPaint.strokeWidth = r * 0.12f
+            val chk = Path().apply {
+                moveTo(cx - r * 0.20f, cy + r * 0.02f)
+                lineTo(cx - r * 0.04f, cy + r * 0.18f)
+                lineTo(cx + r * 0.24f, cy - r * 0.14f)
+            }
+            canvas.drawPath(chk, checkPaint)
         }
     }
 
-    // Custom sharp canvas-drawn Stop Button
+    // Compact Stop Button
     private class StopCircleView(context: Context) : View(context) {
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#EF4444")
+            color = Color.parseColor("#0EA5E9")
             style = Paint.Style.FILL
         }
         private val sqPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -769,8 +762,8 @@ class FloatingRecorderService : Service() {
             val cy = height / 2f
             val r = width.coerceAtMost(height) / 2f
             canvas.drawCircle(cx, cy, r, bgPaint)
-            val half = r * 0.38f
-            canvas.drawRoundRect(RectF(cx - half, cy - half, cx + half, cy + half), 4f, 4f, sqPaint)
+            val half = r * 0.36f
+            canvas.drawRoundRect(RectF(cx - half, cy - half, cx + half, cy + half), 3f, 3f, sqPaint)
         }
     }
 }
