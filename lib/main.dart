@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'config/app_config.dart';
+import 'screens/settings_subpages.dart';
 import 'services/native_bridge.dart';
 import 'services/update_service.dart';
 import 'widgets/lock_screen.dart';
@@ -114,10 +114,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   bool _suppressNextAutoLock = false;
   bool _deviceBiometricAvailable = false;
 
-  String _versionName = '1.0.7';
-  int _versionCode = 7;
+  String _versionName = '1.0.8';
+  int _versionCode = 8;
   bool _checkingUpdate = false;
   bool _autoCheckedOnce = false;
+  bool _autoSyncedTgOnce = false;
 
   // Offline Built-in Audio Player state
   String? _playingPath;
@@ -203,12 +204,27 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         _loading = false;
       });
 
-      if (!_isLocked && !_autoCheckedOnce && (settings['auto_check_update'] != false)) {
-        _autoCheckedOnce = true;
-        unawaited(_checkForUpdate(manual: false));
+      if (!_isLocked) {
+        _runBackgroundTasks(settings);
       }
     } catch (_) {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _runBackgroundTasks(Map<String, dynamic> settings) {
+    if (!_autoCheckedOnce && (settings['auto_check_update'] != false)) {
+      _autoCheckedOnce = true;
+      unawaited(_checkForUpdate(manual: false));
+    }
+    if (!_autoSyncedTgOnce && settings['tg_backup_enabled'] == true) {
+      _autoSyncedTgOnce = true;
+      unawaited(NativeBridge.syncTelegramBackup(manual: false).then((res) {
+        final uploaded = (res['uploaded'] as int?) ?? 0;
+        if (uploaded > 0 && mounted) {
+          _refreshAll(silent: true);
+        }
+      }));
     }
   }
 
@@ -217,6 +233,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       (_perms['overlay'] == true) &&
       (_perms['accessibility'] == true) &&
       (_perms['permanentStorage'] == true);
+
+  bool get _isMasterOn => _settings['enable_service'] != false;
+
+  int get _pendingTelegramCount => _recordings.where((r) => !r.isBackedUp).length;
 
   Future<void> _syncPlaybackState() async {
     try {
@@ -260,9 +280,25 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
   }
 
-  // -------------------------------------------------------------------------
-  // App Lock Controls (Phone Lock/Fingerprint + 4-Digit Custom PIN)
-  // -------------------------------------------------------------------------
+  Future<void> _uploadSingleToTelegram(RecordingItem item) async {
+    _showSnack('Telegram চ্যানেলে আপলোড হচ্ছে...');
+    final res = await NativeBridge.uploadSingleToTelegram(item.path);
+    if (!mounted) return;
+    _showSnack((res['message'] ?? '').toString());
+    if (res['ok'] == true) {
+      _refreshAll(silent: true);
+    }
+  }
+
+  Future<void> _toggleMasterSwitch(bool enable) async {
+    await _updateSetting('enable_service', enable);
+    if (enable) {
+      _showSnack('অটো কল ডিটেকশন চালু হয়েছে ✓');
+    } else {
+      _showSnack('সম্পূর্ণ বন্ধ করা হয়েছে — কল আসলেও ভাসমান আইকন উঠবে না');
+    }
+  }
+
   Future<void> _toggleAppLock(bool enable) async {
     if (!enable) {
       await _updateSetting('app_lock_enabled', false);
@@ -283,7 +319,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (canBio) {
       await _updateSetting('use_biometric', true);
     }
-    _showSnack('অ্যাপ লক চালু হয়েছে ✓ এখন থেকে পাসওয়ার্ড/ফিঙ্গারপ্রিন্ট ছাড়া কেউ ঢুকতে পারবে না');
+    _showSnack('অ্যাপ লক চালু হয়েছে ✓');
   }
 
   Future<bool> _showSetPinDialog() async {
@@ -461,8 +497,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                       const SizedBox(height: 6),
                       Text(
                         _folderInfo.isPermanent
-                            ? 'লোকেশন: Internal Storage / Device Care\n• অ্যাপ আনইনস্টল বা Clear Data করলেও কোনো রেকর্ডিং মুছবে না।\n• ভেতরে .nomedia থাকায় কোনো মিউজিক প্লেয়ারে অটো বাজবে না।'
-                            : 'নিচের বাটনে চাপ দিয়ে "All files access" চালু করলেই সব রেকর্ডিং সরাসরি Internal Storage / Device Care ফোল্ডারে সেভ হবে (আনইনস্টল বা Clear Data করলেও আর কখনো মুছবে না)।',
+                            ? 'লোকেশন: Internal Storage / Device Care\n• অ্যাপ আনইনস্টল বা Clear Data করলেও রেকর্ডিং মুছবে না।\n• ভেতরে .nomedia থাকায় কোনো মিউজিক প্লেয়ারে অটো বাজবে না।'
+                            : 'নিচের বাটনে চাপ দিয়ে "All files access" চালু করলেই সব রেকর্ডিং সরাসরি Internal Storage / Device Care ফোল্ডারে সেভ হবে।',
                         style: const TextStyle(fontSize: 12.2, height: 1.45),
                       ),
                     ],
@@ -591,7 +627,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('ফাইল মুছে ফেলবেন?'),
-        content: Text('"${item.name}" স্থায়ীভাবে মুছে যাবে।'),
+        content: Text('"${item.name}" ফোন থেকে মুছে যাবে।'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('না')),
           FilledButton(
@@ -656,10 +692,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         useBiometric: _settings['use_biometric'] != false && _deviceBiometricAvailable,
         onUnlocked: () {
           setState(() => _isLocked = false);
-          if (!_autoCheckedOnce && (_settings['auto_check_update'] != false)) {
-            _autoCheckedOnce = true;
-            unawaited(_checkForUpdate(manual: false));
-          }
+          _runBackgroundTasks(_settings);
         },
       );
     }
@@ -667,7 +700,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final pages = [
       _buildArchiveTab(),
       _buildSetupTab(),
-      _buildSettingsTab(),
+      _buildSettingsHubTab(),
     ];
 
     return Scaffold(
@@ -696,19 +729,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             tooltip: 'Device Care ফোল্ডার',
             icon: const Icon(Icons.folder_special_rounded),
             onPressed: _openDeviceCareFolderSheet,
-          ),
-          IconButton(
-            tooltip: 'ভাসমান বাটন টেস্ট করুন',
-            icon: const Icon(Icons.layers_rounded),
-            onPressed: () async {
-              final ok = await NativeBridge.showTestBubble();
-              if (!ok) {
-                _showSnack('আগে "ভাসমান আইকন (Overlay)" পারমিশন চালু করুন');
-                setState(() => _tabIndex = 1);
-              } else {
-                _showSnack('ভাসমান বাটন চালু হয়েছে — ক্লিক করে টেস্ট করুন');
-              }
-            },
           ),
           IconButton(
             tooltip: 'আপডেট চেক করুন',
@@ -759,7 +779,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   // -------------------------------------------------------------------------
-  // TAB 1: Permanent "Device Care" Private Folder (Survives Uninstall & Clear Data)
+  // TAB 1: Home Screen with Master Power Switch + Manual Bubble + Offline Archive
   // -------------------------------------------------------------------------
   Widget _buildArchiveTab() {
     final filtered = _recordings.where((r) {
@@ -778,119 +798,128 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       return matchesFilter && matchesSearch;
     }).toList();
 
+    final masterOn = _isMasterOn;
+
     return RefreshIndicator(
       onRefresh: () => _refreshAll(silent: true),
       child: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          // Status Hero Card
+          // Master Power Switch Hero Card
           Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(15),
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: _isCoreSetupComplete
-                    ? [const Color(0xFF064E3B), const Color(0xFF0F172A)]
-                    : [const Color(0xFF7C2D12), const Color(0xFF0F172A)],
+                colors: !masterOn
+                    ? [const Color(0xFF1E293B), const Color(0xFF0F172A)]
+                    : (_isCoreSetupComplete
+                        ? [const Color(0xFF064E3B), const Color(0xFF0F172A)]
+                        : [const Color(0xFF7C2D12), const Color(0xFF0F172A)]),
               ),
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(20),
               border: Border.all(
-                color: _isCoreSetupComplete
-                    ? const Color(0xFF10B981).withAlpha(120)
-                    : const Color(0xFFF59E0B).withAlpha(140),
+                color: !masterOn
+                    ? Colors.white24
+                    : (_isCoreSetupComplete
+                        ? const Color(0xFF10B981).withAlpha(130)
+                        : const Color(0xFFF59E0B).withAlpha(140)),
               ),
             ),
-            child: Row(
+            child: Column(
               children: [
-                CircleAvatar(
-                  radius: 22,
-                  backgroundColor: _isCoreSetupComplete
-                      ? const Color(0xFF10B981)
-                      : const Color(0xFFF59E0B),
-                  child: Icon(
-                    _isCoreSetupComplete ? Icons.shield_rounded : Icons.warning_amber_rounded,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _isCoreSetupComplete
-                            ? 'সিস্টেম ও স্থায়ী স্টোরেজ চালু ✓'
-                            : 'পারমিশন সেটআপ বাকি আছে',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 22,
+                      backgroundColor: !masterOn
+                          ? Colors.blueGrey
+                          : (_isCoreSetupComplete
+                              ? const Color(0xFF10B981)
+                              : const Color(0xFFF59E0B)),
+                      child: Icon(
+                        !masterOn
+                            ? Icons.power_off_rounded
+                            : (_isCoreSetupComplete
+                                ? Icons.shield_rounded
+                                : Icons.warning_amber_rounded),
+                        color: Colors.white,
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        _isCoreSetupComplete
-                            ? 'আনইনস্টল বা ডাটা ক্লিয়ার করলেও রেকর্ডিং সুরক্ষিত থাকবে'
-                            : 'স্থায়ী স্টোরেজ ও কল সার্ভিসের জন্য "স্ট্যাটাস" ট্যাবে যান',
-                        style: TextStyle(color: Colors.white.withAlpha(200), fontSize: 12),
-                      ),
-                    ],
-                  ),
-                ),
-                if (!_isCoreSetupComplete)
-                  FilledButton(
-                    onPressed: () => setState(() => _tabIndex = 1),
-                    child: const Text('সেটআপ'),
-                  )
-                else
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Colors.white54),
                     ),
-                    onPressed: () async {
-                      await NativeBridge.showTestBubble();
-                      _showSnack('ভাসমান আইকন দেখানো হয়েছে');
-                    },
-                    child: const Text('টেস্ট'),
-                  ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            !masterOn
+                                ? 'সার্ভিস সম্পূর্ণ বন্ধ আছে (OFF)'
+                                : (_isCoreSetupComplete
+                                    ? 'অটো সার্ভিস চালু আছে (ON) ✓'
+                                    : 'পারমিশন সেটআপ বাকি আছে'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            !masterOn
+                                ? 'কল আসলেও ভাসমান আইকন উঠবে না — চাইলে নিচ থেকে ম্যানুয়ালি আনুন'
+                                : (_isCoreSetupComplete
+                                    ? 'কল আসলেই ভাসমান আইকন উঠবে (WhatsApp, IMO, ফোন কল)'
+                                    : 'সব পারমিশন চালু করতে "স্ট্যাটাস" ট্যাবে যান'),
+                            style: TextStyle(color: Colors.white.withAlpha(195), fontSize: 11.8),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Switch(
+                      value: masterOn,
+                      activeColor: const Color(0xFF10B981),
+                      onChanged: _toggleMasterSwitch,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white38),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () async {
+                          final ok = await NativeBridge.showTestBubble();
+                          if (!ok) {
+                            _showSnack('আগে "ভাসমান আইকন (Overlay)" পারমিশন চালু করুন');
+                            setState(() => _tabIndex = 1);
+                          } else {
+                            _showSnack('ম্যানুয়াল ভাসমান বাটন চালু হয়েছে ✓');
+                          }
+                        },
+                        icon: const Icon(Icons.layers_rounded, size: 18),
+                        label: const Text('ম্যানুয়াল বাটন', style: TextStyle(fontSize: 12.5)),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white38),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: _openDeviceCareFolderSheet,
+                        icon: const Icon(Icons.folder_special_rounded, size: 18),
+                        label: const Text('ফোল্ডার ওপেন', style: TextStyle(fontSize: 12.5)),
+                      ),
+                    ),
+                  ],
+                ),
               ],
-            ),
-          ),
-          const SizedBox(height: 10),
-
-          // Dedicated Clickable "Device Care" Folder Card
-          Card(
-            margin: EdgeInsets.zero,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            child: ListTile(
-              onTap: _openDeviceCareFolderSheet,
-              leading: Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: (_folderInfo.isPermanent
-                          ? const Color(0xFF10B981)
-                          : const Color(0xFFF59E0B))
-                      .withAlpha(35),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.folder_special_rounded,
-                  color: _folderInfo.isPermanent
-                      ? const Color(0xFF10B981)
-                      : const Color(0xFFF59E0B),
-                ),
-              ),
-              title: Text(
-                '${_folderInfo.folderName} ফোল্ডার',
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14.5),
-              ),
-              subtitle: Text(
-                _folderInfo.isPermanent
-                    ? 'স্থায়ী স্টোরেজ (Internal Storage/Device Care) • মিউজিক প্লেয়ার ব্লকড (.nomedia) ✓'
-                    : 'ক্লিক করে "All Files Access" চালু করুন — আনইনস্টল/ডাটা ক্লিয়ারেও মুছবে না',
-                style: const TextStyle(fontSize: 11.8),
-              ),
-              trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
             ),
           ),
           const SizedBox(height: 12),
@@ -950,7 +979,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'উপরের "টেস্ট" বাটনে চাপ দিয়ে ভাসমান বাটন পরীক্ষা করুন অথবা কল আসলে বাটনে ক্লিক করুন।',
+                    'উপরের "ম্যানুয়াল বাটন"-এ ট্যাপ করে পরীক্ষা করুন অথবা কল আসলে ভাসমান বাটনে ক্লিক করুন।',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 13),
                   ),
@@ -986,11 +1015,25 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             ),
           ),
         ),
-        title: Text(
-          rec.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                rec.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.2),
+              ),
+            ),
+            if (rec.isBackedUp)
+              const Padding(
+                padding: EdgeInsets.only(left: 4),
+                child: Tooltip(
+                  message: 'Telegram-এ ব্যাকআপ করা আছে',
+                  child: Icon(Icons.cloud_done_rounded, size: 16, color: Color(0xFF10B981)),
+                ),
+              ),
+          ],
         ),
         subtitle: Padding(
           padding: const EdgeInsets.only(top: 4),
@@ -1027,6 +1070,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             PopupMenuButton<String>(
               onSelected: (action) {
                 if (action == 'share') _shareRecording(rec);
+                if (action == 'tg_backup') _uploadSingleToTelegram(rec);
                 if (action == 'rename') _showRenameDialog(rec);
                 if (action == 'delete') _confirmDelete(rec);
               },
@@ -1034,6 +1078,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 PopupMenuItem(
                   value: 'share',
                   child: ListTile(leading: Icon(Icons.share_rounded), title: Text('শেয়ার (WhatsApp / IMO)')),
+                ),
+                PopupMenuItem(
+                  value: 'tg_backup',
+                  child: ListTile(
+                    leading: Icon(Icons.cloud_upload_rounded, color: Color(0xFF0EA5E9)),
+                    title: Text('Telegram-এ ব্যাকআপ'),
+                  ),
                 ),
                 PopupMenuItem(
                   value: 'rename',
@@ -1125,7 +1176,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   // -------------------------------------------------------------------------
-  // TAB 2: Permissions Setup (Includes Permanent Storage Access)
+  // TAB 2: Permissions Status
   // -------------------------------------------------------------------------
   Widget _buildSetupTab() {
     return ListView(
@@ -1137,7 +1188,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 6),
         const Text(
-          'স্থায়ী স্টোরেজ (আনইনস্টল ও ডাটা ক্লিয়ারেও রেকর্ডিং না মোছার জন্য) এবং কল ডিটেকশনের জন্য নিচের পারমিশনগুলো চালু করুন:',
+          'স্থায়ী স্টোরেজ (আনইনস্টল ও ডাটা ক্লিয়ারেও রেকর্ডিং সুরক্ষিত রাখতে) এবং কল ডিটেকশনের জন্য পারমিশনগুলো চালু করুন:',
           style: TextStyle(fontSize: 13),
         ),
         const SizedBox(height: 14),
@@ -1219,222 +1270,145 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   }
 
   // -------------------------------------------------------------------------
-  // TAB 3: Settings (App Lock + Storage + Monitoring + Auto-Update)
+  // TAB 3: Clean Professional Settings Hub (5 Organized Categories)
   // -------------------------------------------------------------------------
-  Widget _buildSettingsTab() {
-    final audioSource = (_settings['audio_source'] ?? 'auto').toString();
-    final lockEnabled = _settings['app_lock_enabled'] == true;
-    final hasPin = _settings['has_custom_pin'] == true;
+  Widget _buildSettingsHubTab() {
+    final lockOn = _settings['app_lock_enabled'] == true;
+    final tgOn = _settings['tg_backup_enabled'] == true;
+    final tgConfigured = ((_settings['tg_bot_token'] ?? '').toString().isNotEmpty) &&
+        ((_settings['tg_channel_id'] ?? '').toString().isNotEmpty);
 
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        _sectionTitle('অ্যাপ লক ও নিরাপত্তা (ফিঙ্গারপ্রিন্ট / পিন)'),
+        // Quick Master Switch Tile right at top of Settings too
         Card(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: Column(
-            children: [
-              SwitchListTile(
-                secondary: const Icon(Icons.lock_rounded, color: Color(0xFF10B981)),
-                title: const Text('অ্যাপ লক চালু করুন'),
-                subtitle: const Text('ফিঙ্গারপ্রিন্ট বা পিন ছাড়া কেউ অ্যাপে ঢুকতে পারবে না'),
-                value: lockEnabled,
-                onChanged: _toggleAppLock,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          child: SwitchListTile(
+            secondary: CircleAvatar(
+              backgroundColor: (_isMasterOn ? const Color(0xFF10B981) : Colors.blueGrey).withAlpha(38),
+              child: Icon(
+                Icons.power_settings_new_rounded,
+                color: _isMasterOn ? const Color(0xFF10B981) : Colors.blueGrey,
               ),
-              const Divider(height: 1),
-              SwitchListTile(
-                secondary: const Icon(Icons.fingerprint_rounded),
-                title: const Text('ফোনের ফিঙ্গারপ্রিন্ট / স্ক্রিন লক'),
-                subtitle: Text(
-                  _deviceBiometricAvailable
-                      ? 'অ্যাপ খুললেই ফিঙ্গারপ্রিন্ট বা ফোনের লক দিয়ে আনলক হবে'
-                      : 'ফোনে স্ক্রিন লক সেট করা নেই (কাস্টম ৪-ডিজিট পিন ব্যবহার করুন)',
-                  style: const TextStyle(fontSize: 12),
-                ),
-                value: _settings['use_biometric'] != false && _deviceBiometricAvailable,
-                onChanged: _deviceBiometricAvailable
-                    ? (v) async {
-                        if (!v && !hasPin && lockEnabled) {
-                          _showSnack('আগে কাস্টম ৪-ডিজিট পিন সেট করুন');
-                          return;
-                        }
-                        await _updateSetting('use_biometric', v);
-                      }
-                    : null,
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.pin_rounded),
-                title: Text(hasPin ? '৪-ডিজিট পিন পরিবর্তন করুন' : '৪-ডিজিট পিন সেট করুন'),
-                subtitle: Text(
-                  hasPin ? 'কাস্টম পিন সেট করা আছে ✓' : 'আলাদা পিন সেট করলে ফিঙ্গারপ্রিন্ট ছাড়াও খুলতে পারবেন',
-                  style: const TextStyle(fontSize: 12),
-                ),
-                trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 15),
-                onTap: _showSetPinDialog,
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                secondary: const Icon(Icons.timer_off_outlined),
-                title: const Text('অ্যাপ থেকে বের হলেই অটো লক'),
-                subtitle: const Text('হোম বাটনে চাপলে বা মিনিমাইজ করলেই লক হয়ে যাবে'),
-                value: _settings['lock_on_exit'] != false,
-                onChanged: (v) => _updateSetting('lock_on_exit', v),
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                secondary: const Icon(Icons.visibility_off_rounded),
-                title: const Text('স্ক্রিনশট ও রিসেন্ট অ্যাপ প্রিভিউ লুকান'),
-                subtitle: const Text('রিসেন্ট অ্যাপ লিস্টে অ্যাপের ভেতরের কিছু দেখাবে না'),
-                value: _settings['secure_screen'] == true,
-                onChanged: (v) => _updateSetting('secure_screen', v),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 16),
-        _sectionTitle('স্থায়ী স্টোরেজ ফোল্ডার (.nomedia সুরক্ষিত)'),
-        Card(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: ListTile(
-            leading: Icon(
-              Icons.folder_special_rounded,
-              color: _folderInfo.isPermanent ? const Color(0xFF10B981) : Colors.amber,
             ),
-            title: Text('${_folderInfo.folderName} ফোল্ডার'),
-            subtitle: Text(_folderInfo.displayPath, style: const TextStyle(fontSize: 12)),
-            trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16),
-            onTap: _openDeviceCareFolderSheet,
+            title: const Text('অটো সার্ভিস মাস্টার সুইচ', style: TextStyle(fontWeight: FontWeight.bold)),
+            subtitle: Text(_isMasterOn ? 'চালু আছে (কল আসলেই কাজ করবে)' : 'সম্পূর্ণ বন্ধ আছে (OFF)'),
+            value: _isMasterOn,
+            onChanged: _toggleMasterSwitch,
           ),
         ),
+        const SizedBox(height: 12),
 
-        const SizedBox(height: 16),
-        _sectionTitle('অ্যাপ মনিটরিং'),
+        // 5 Clean Categorized Menu Items
         Card(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
           child: Column(
             children: [
-              SwitchListTile(
-                title: const Text('মাস্টার সুইচ (অটো ভাসমান আইকন)'),
-                subtitle: const Text('কল আসলেই ভাসমান আইকন দেখাবে'),
-                value: _settings['enable_service'] != false,
-                onChanged: (v) => _updateSetting('enable_service', v),
+              _settingsMenuTile(
+                icon: Icons.lock_rounded,
+                color: const Color(0xFF10B981),
+                title: 'নিরাপত্তা ও অ্যাপ লক',
+                subtitle: lockOn
+                    ? 'লক চালু আছে • ফিঙ্গারপ্রিন্ট / ৪-ডিজিট পিন'
+                    : 'লক বন্ধ আছে • ট্যাপ করে চালু করুন',
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => SecuritySettingsPage(
+                        settings: _settings,
+                        deviceBiometricAvailable: _deviceBiometricAvailable,
+                        onSaveSetting: _updateSetting,
+                        onToggleAppLock: _toggleAppLock,
+                        onSetPin: _showSetPinDialog,
+                      ),
+                    ),
+                  );
+                  _refreshAll(silent: true);
+                },
               ),
-              const Divider(height: 1),
-              SwitchListTile(
-                title: const Text('রেগুলার সিম কল (Phone Call)'),
-                value: _settings['enable_phone'] != false,
-                onChanged: (v) => _updateSetting('enable_phone', v),
+              const Divider(height: 1, indent: 64),
+              _settingsMenuTile(
+                icon: Icons.phone_in_talk_rounded,
+                color: const Color(0xFF0EA5E9),
+                title: 'কলিং অ্যাপস ও ডিটেকশন',
+                subtitle: 'WhatsApp, IMO, Telegram, Messenger ও সিম কল',
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => CallingAppsSettingsPage(
+                        settings: _settings,
+                        onSaveSetting: _updateSetting,
+                      ),
+                    ),
+                  );
+                  _refreshAll(silent: true);
+                },
               ),
-              SwitchListTile(
-                title: const Text('WhatsApp'),
-                value: _settings['enable_whatsapp'] != false,
-                onChanged: (v) => _updateSetting('enable_whatsapp', v),
+              const Divider(height: 1, indent: 64),
+              _settingsMenuTile(
+                icon: Icons.graphic_eq_rounded,
+                color: const Color(0xFF8B5CF6),
+                title: 'অডিও ও ভাসমান বাটন',
+                subtitle: 'ভয়েস সোর্স, অটো স্পিকার, অটো স্টার্ট ও হাইড',
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => AudioBubbleSettingsPage(
+                        settings: _settings,
+                        onSaveSetting: _updateSetting,
+                      ),
+                    ),
+                  );
+                  _refreshAll(silent: true);
+                },
               ),
-              SwitchListTile(
-                title: const Text('WhatsApp Business'),
-                value: _settings['enable_whatsapp_biz'] != false,
-                onChanged: (v) => _updateSetting('enable_whatsapp_biz', v),
+              const Divider(height: 1, indent: 64),
+              _settingsMenuTile(
+                icon: Icons.cloud_upload_rounded,
+                color: const Color(0xFF3B82F6),
+                title: 'স্টোরেজ ও টেলিগ্রাম ব্যাকআপ',
+                subtitle: tgOn && tgConfigured
+                    ? 'Telegram অটো-ব্যাকআপ চালু ✓ (${_pendingTelegramCount}টি পেন্ডিং)'
+                    : 'স্থায়ী Device Care ফোল্ডার ও ফ্রি Telegram ব্যাকআপ',
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => StorageBackupSettingsPage(
+                        settings: _settings,
+                        folderInfo: _folderInfo,
+                        pendingCount: _pendingTelegramCount,
+                        onSaveSetting: _updateSetting,
+                        onOpenFolderSheet: _openDeviceCareFolderSheet,
+                        onRefreshParent: () => _refreshAll(silent: true),
+                      ),
+                    ),
+                  );
+                  _refreshAll(silent: true);
+                },
               ),
-              SwitchListTile(
-                title: const Text('IMO'),
-                value: _settings['enable_imo'] != false,
-                onChanged: (v) => _updateSetting('enable_imo', v),
-              ),
-              SwitchListTile(
-                title: const Text('Telegram'),
-                value: _settings['enable_telegram'] != false,
-                onChanged: (v) => _updateSetting('enable_telegram', v),
-              ),
-              SwitchListTile(
-                title: const Text('Messenger'),
-                value: _settings['enable_messenger'] != false,
-                onChanged: (v) => _updateSetting('enable_messenger', v),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 16),
-        _sectionTitle('অডিও ও ইন্টারফেস সেটিংস'),
-        Card(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: Column(
-            children: [
-              ListTile(
-                title: const Text('Audio Source (ভয়েস সোর্স)'),
-                subtitle: const Text('উভয় পাশের ভয়েসের জন্য সেরা মোড বেছে নিন'),
-                trailing: DropdownButton<String>(
-                  value: audioSource,
-                  underline: const SizedBox.shrink(),
-                  items: const [
-                    DropdownMenuItem(value: 'auto', child: Text('Auto Smart')),
-                    DropdownMenuItem(value: 'voice_recognition', child: Text('Voice Recognition')),
-                    DropdownMenuItem(value: 'voice_communication', child: Text('Voice Comm.')),
-                    DropdownMenuItem(value: 'mic', child: Text('Microphone')),
-                    DropdownMenuItem(value: 'voice_call', child: Text('Voice Call')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) _updateSetting('audio_source', v);
-                  },
-                ),
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                title: const Text('শুরু হলে অটো স্পিকার চালু'),
-                subtitle: const Text('অপর পাশের ভয়েস আরও স্পষ্ট করতে সাহায্য করে'),
-                value: _settings['auto_speaker'] == true,
-                onChanged: (v) => _updateSetting('auto_speaker', v),
-              ),
-              SwitchListTile(
-                title: const Text('কল কাটলে আইকন অটো লুকাবে'),
-                subtitle: const Text('কল শেষ হলে অটো সেভ হয়ে আইকন চলে যাবে'),
-                value: _settings['auto_hide'] != false,
-                onChanged: (v) => _updateSetting('auto_hide', v),
-              ),
-              SwitchListTile(
-                title: const Text('কল আসলেই অটো স্টার্ট (ক্লিক ছাড়াই)'),
-                subtitle: const Text('বন্ধ থাকলে ভাসমান আইকনে ক্লিক করলে শুরু হবে'),
-                value: _settings['auto_record'] == true,
-                onChanged: (v) => _updateSetting('auto_record', v),
-              ),
-              SwitchListTile(
-                title: const Text('ডার্ক মোড (Dark Theme)'),
-                value: widget.darkMode,
-                onChanged: widget.onThemeChanged,
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 16),
-        _sectionTitle('অটোমেটিক অ্যাপ আপডেট (GitHub)'),
-        Card(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: Column(
-            children: [
-              ListTile(
-                leading: const Icon(Icons.verified_rounded),
-                title: Text('বর্তমান ভার্সন: v$_versionName (Build $_versionCode)'),
-                subtitle: Text('Repo: ${AppConfig.githubRepo}', style: const TextStyle(fontSize: 12)),
-              ),
-              SwitchListTile(
-                title: const Text('অ্যাপ খুললেই অটো আপডেট চেক'),
-                subtitle: const Text('ইন্টারনেট না থাকলে চুপচাপ অফলাইন মোডে চলবে'),
-                value: _settings['auto_check_update'] != false,
-                onChanged: (v) => _updateSetting('auto_check_update', v),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: _checkingUpdate ? null : () => _checkForUpdate(manual: true),
-                    icon: const Icon(Icons.system_update_rounded),
-                    label: Text(_checkingUpdate ? 'চেক করা হচ্ছে...' : 'এখনই আপডেট চেক করুন'),
-                  ),
-                ),
+              const Divider(height: 1, indent: 64),
+              _settingsMenuTile(
+                icon: Icons.system_update_rounded,
+                color: const Color(0xFFF59E0B),
+                title: 'অ্যাপিয়ারেন্স ও আপডেট',
+                subtitle: 'থিম • ভার্সন v$_versionName (Build $_versionCode)',
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => AboutUpdateSettingsPage(
+                        settings: _settings,
+                        darkMode: widget.darkMode,
+                        versionName: _versionName,
+                        versionCode: _versionCode,
+                        onThemeChanged: widget.onThemeChanged,
+                        onSaveSetting: _updateSetting,
+                        onCheckUpdate: () => _checkForUpdate(manual: true),
+                      ),
+                    ),
+                  );
+                  _refreshAll(silent: true);
+                },
               ),
             ],
           ),
@@ -1443,17 +1417,24 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     );
   }
 
-  Widget _sectionTitle(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 14,
-          color: Theme.of(context).colorScheme.primary,
-        ),
+  Widget _settingsMenuTile({
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      leading: CircleAvatar(
+        radius: 21,
+        backgroundColor: color.withAlpha(35),
+        child: Icon(icon, color: color, size: 22),
       ),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+      subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: onTap,
     );
   }
 }

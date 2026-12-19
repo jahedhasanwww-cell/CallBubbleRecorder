@@ -1,12 +1,14 @@
-# Device Care — App Lock (Fingerprint/PIN) & Permanent Storage
+# Device Care Pro — Master Switch, Organized Settings & Private Telegram Auto-Backup
 
-- **অ্যাপ লক (ফিঙ্গারপ্রিন্ট / ফোনের লক / ৪-ডিজিট পিন):** সেটিংস থেকে চালু করলে আপনার ফিঙ্গারপ্রিন্ট, ফোনের লক বা ৪ সংখ্যার পিন ছাড়া কেউ অ্যাপে ঢুকতে পারবে না।
-- **আনইনস্টল ও ডাটা ক্লিয়ারেও রেকর্ডিং থাকবে:** স্ট্যাটাস ট্যাব থেকে "১. স্থায়ী স্টোরেজ (All Files Access)" চালু করলে প্রতিটি রেকর্ডিং সরাসরি `Internal Storage / Device Care` ফোল্ডারে `.nomedia` সহ সেভ হবে—অ্যাপ আনইনস্টল বা Clear Data করলেও কোনো রেকর্ডিং ডিলিট হবে না এবং মিউজিক প্লেয়ারেও বাজবে না।
+- **নতুন অ্যাপ আইকন:** গ্লোয়িং নীল-সবুজ শিল্ড `DEVICE CARE` আইকন।
+- **মাস্টার ON/OFF সুইচ:** হোম স্ক্রিনেই বড় পাওয়ার সুইচ—OFF করলে কল আসলেও ভাসমান আইকন উঠবে না; তবে চাইলে "ম্যানুয়াল বাটন"-এ ট্যাপ করে নিজের ইচ্ছামতো সময়ে আইকন আনতে পারবেন।
+- **গুছানো প্রফেশনাল সেটিংস:** ৫টি আলাদা ক্যাটাগরি (নিরাপত্তা ও অ্যাপ লক, কলিং অ্যাপস, অডিও ও বাটন, স্টোরেজ ও টেলিগ্রাম ব্যাকআপ, অ্যাপিয়ারেন্স ও আপডেট)।
+- **প্রাইভেট Telegram অটো-ব্যাকআপ:** Bot Token ও Channel ID (`-100...`) অ্যাপের ভেতর সেভ করলেই প্রতিটি রেকর্ডিং অটোমেটিক আপনার প্রাইভেট চ্যানেলে ব্যাকআপ হবে।
 
 ## GitHub-এ পুশ করে আপডেট নেওয়ার কমান্ড
 
 ```bash
 git add .
-git commit -m "Add Fingerprint/PIN app lock and permanent Device Care storage"
+git commit -m "Pro Update: New Icon, Master Switch, Organized Settings & Telegram Auto-Backup"
 git push origin main
 ```

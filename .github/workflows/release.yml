@@ -8,7 +8,7 @@ on:
       release_notes:
         description: 'Release Notes (optional)'
         required: false
-        default: 'ফিঙ্গারপ্রিন্ট/পিন অ্যাপ লক এবং স্থায়ী Device Care ফোল্ডার আপডেট।'
+        default: 'নতুন লোগো, গুছানো সেটিংস, মাস্টার সুইচ এবং প্রাইভেট Telegram অটো-ব্যাকআপ আপডেট।'
 
 permissions:
   contents: write
@@ -86,6 +86,8 @@ jobs:
             ## Device Care v${{ env.VERSION_NAME }}
             - Commit: ${{ github.event.head_commit.message || github.event.inputs.release_notes || 'Auto release build' }}
             - Signed with permanent keystore: ${{ env.SIGNED_RELEASE }}
-            - নতুন ফিচার: ফোনের ফিঙ্গারপ্রিন্ট / স্ক্রিন লক এবং ৪-ডিজিট পিন অ্যাপ লক (রিসেন্ট অ্যাপ প্রিভিউ লুকানোর সুবিধাসহ)।
-            - স্থায়ী স্টোরেজ: সরাসরি Internal Storage/Device Care ফোল্ডারে সেভ (.nomedia সুরক্ষিত) — অ্যাপ আনইনস্টল বা Clear Data করলেও রেকর্ডিং মুছবে না।
+            - নতুন গ্লোয়িং শিল্ড Device Care অ্যাপ আইকন।
+            - হোম স্ক্রিনে সম্পূর্ণ ON/OFF মাস্টার সুইচ + ম্যানুয়াল বাটন।
+            - ৫টি ক্যাটাগরিতে প্রফেশনাল ও গুছানো সেটিংস।
+            - প্রাইভেট Telegram চ্যানেল অটো-ব্যাকআপ (অফলাইনে থাকলে পরে নেট পেলেই অটো আপলোড)।
           files: DeviceCare-v${{ env.VERSION_NAME }}.apk

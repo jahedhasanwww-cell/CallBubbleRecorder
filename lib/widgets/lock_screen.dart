@@ -131,7 +131,6 @@ class _LockScreenOverlayState extends State<LockScreenOverlay> {
                 const SizedBox(height: 24),
 
                 if (widget.hasCustomPin) ...[
-                  // 4 PIN Dots
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: List.generate(4, (i) {
@@ -163,8 +162,6 @@ class _LockScreenOverlayState extends State<LockScreenOverlay> {
                         : null,
                   ),
                   const SizedBox(height: 16),
-
-                  // Numeric Keypad
                   SizedBox(
                     width: 270,
                     child: Column(

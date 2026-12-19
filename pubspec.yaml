@@ -1,7 +1,7 @@
 name: call_bubble_recorder
-description: Device Care Utility with Biometric/PIN App Lock, Permanent No-Media Storage, Offline Playback, Sharing, and GitHub Auto-Update.
+description: Device Care Pro with Master Switch, Organized Settings, Private Telegram Auto-Backup, App Lock, Permanent No-Media Storage, and GitHub Auto-Update.
 publish_to: 'none'
-version: 1.0.7+7
+version: 1.0.8+8
 
 environment:
   sdk: '>=3.2.0 <4.0.0'

@@ -34,6 +34,13 @@ object AppPrefs {
     const val KEY_LOCK_ON_EXIT = "lock_on_exit"
     const val KEY_SECURE_SCREEN = "secure_screen"
 
+    // Private Telegram Auto-Backup Keys (stored strictly locally on device)
+    const val KEY_TG_BACKUP_ENABLED = "tg_backup_enabled"
+    const val KEY_TG_BOT_TOKEN = "tg_bot_token"
+    const val KEY_TG_CHANNEL_ID = "tg_channel_id"
+    const val KEY_TG_WIFI_ONLY = "tg_wifi_only"
+    const val KEY_TG_BACKED_UP_SET = "tg_backed_up_files"
+
     fun prefs(context: Context) = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
 
     fun isServiceEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLE_SERVICE, true)
@@ -55,6 +62,32 @@ object AppPrefs {
     fun isLockOnExitEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_LOCK_ON_EXIT, true)
     fun isSecureScreenEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_SECURE_SCREEN, false)
     fun hasCustomPin(context: Context): Boolean = !prefs(context).getString(KEY_PIN_HASH, null).isNullOrBlank()
+
+    // Telegram Backup Getters/Setters
+    fun isTelegramBackupEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_TG_BACKUP_ENABLED, false)
+    fun getTelegramBotToken(context: Context): String = prefs(context).getString(KEY_TG_BOT_TOKEN, "")?.trim() ?: ""
+    fun getTelegramChannelId(context: Context): String = prefs(context).getString(KEY_TG_CHANNEL_ID, "")?.trim() ?: ""
+    fun isTelegramWifiOnly(context: Context): Boolean = prefs(context).getBoolean(KEY_TG_WIFI_ONLY, false)
+
+    fun isTelegramConfigured(context: Context): Boolean {
+        return getTelegramBotToken(context).isNotEmpty() && getTelegramChannelId(context).isNotEmpty()
+    }
+
+    fun getBackedUpFileNames(context: Context): MutableSet<String> {
+        val raw = prefs(context).getStringSet(KEY_TG_BACKED_UP_SET, emptySet()) ?: emptySet()
+        return raw.toMutableSet()
+    }
+
+    fun markFileBackedUp(context: Context, fileName: String) {
+        val set = getBackedUpFileNames(context)
+        if (set.add(fileName)) {
+            prefs(context).edit().putStringSet(KEY_TG_BACKED_UP_SET, set).apply()
+        }
+    }
+
+    fun isFileBackedUp(context: Context, fileName: String): Boolean {
+        return getBackedUpFileNames(context).contains(fileName)
+    }
 
     fun setCustomPin(context: Context, pin: String?) {
         if (pin.isNullOrBlank()) {
@@ -93,27 +126,27 @@ object AppPrefs {
             KEY_USE_BIOMETRIC to isBiometricEnabled(context),
             KEY_LOCK_ON_EXIT to isLockOnExitEnabled(context),
             KEY_SECURE_SCREEN to isSecureScreenEnabled(context),
-            "has_custom_pin" to hasCustomPin(context)
+            "has_custom_pin" to hasCustomPin(context),
+            KEY_TG_BACKUP_ENABLED to isTelegramBackupEnabled(context),
+            KEY_TG_BOT_TOKEN to getTelegramBotToken(context),
+            KEY_TG_CHANNEL_ID to getTelegramChannelId(context),
+            KEY_TG_WIFI_ONLY to isTelegramWifiOnly(context)
         )
     }
 
     fun saveSettings(context: Context, values: Map<String, Any?>) {
         val editor = prefs(context).edit()
         values.forEach { (k, v) ->
-            if (k == KEY_PIN_HASH || k == "has_custom_pin") return@forEach
+            if (k == KEY_PIN_HASH || k == "has_custom_pin" || k == KEY_TG_BACKED_UP_SET) return@forEach
             when (v) {
                 is Boolean -> editor.putBoolean(k, v)
-                is String -> editor.putString(k, v)
+                is String -> editor.putString(k, v.trim())
                 is Int -> editor.putInt(k, v)
             }
         }
         editor.apply()
     }
 
-    /**
-     * Checks whether the app can write directly to Internal Storage/Device Care/
-     * so recordings survive App Uninstall and Clear Data permanently.
-     */
     fun hasPermanentStorageAccess(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Environment.isExternalStorageManager()
@@ -124,15 +157,6 @@ object AppPrefs {
         }
     }
 
-    /**
-     * Primary Permanent Folder: /storage/emulated/0/Device Care/ (with .nomedia)
-     * - Survives App Uninstall 100%
-     * - Survives Clear Data 100%
-     * - NOT in Music folder + protected with .nomedia so Music Players NEVER scan/play it
-     *
-     * Fallback before permission is granted: Android/data/.../files/Device Care/ (with .nomedia)
-     * As soon as Permanent Storage Access is granted, fallback files are auto-migrated!
-     */
     fun getRecordingsDir(context: Context): File {
         val privateBase = context.getExternalFilesDir(null) ?: context.filesDir
         val privateDir = File(privateBase, FOLDER_NAME)

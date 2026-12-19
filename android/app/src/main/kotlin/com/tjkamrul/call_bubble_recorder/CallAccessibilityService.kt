@@ -32,7 +32,10 @@ class CallAccessibilityService : AccessibilityService() {
     private val monitorRunnable = object : Runnable {
         override fun run() {
             try {
-                if (powerManager.isInteractive || isCallActive) {
+                if (!AppPrefs.isServiceEnabled(this@CallAccessibilityService)) {
+                    isCallActive = false
+                    idleCounter = 0
+                } else if (powerManager.isInteractive || isCallActive) {
                     evaluateAudioAndCallState()
                 }
             } catch (_: Exception) {
@@ -170,6 +173,7 @@ class CallAccessibilityService : AccessibilityService() {
     }
 
     private fun triggerCallBubble(appLabel: String) {
+        if (!AppPrefs.isServiceEnabled(this)) return
         idleCounter = 0
         if (!isCallActive) {
             isCallActive = true

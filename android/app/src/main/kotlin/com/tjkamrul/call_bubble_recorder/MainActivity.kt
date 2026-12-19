@@ -95,7 +95,7 @@ class MainActivity : FlutterActivity() {
                     if (!Settings.canDrawOverlays(this)) {
                         result.success(false)
                     } else {
-                        FloatingRecorderService.showBubble(this, "TestCall", isTest = true)
+                        FloatingRecorderService.showBubble(this, "Manual", isTest = true)
                         result.success(true)
                     }
                 }
@@ -113,9 +113,43 @@ class MainActivity : FlutterActivity() {
                     if (map.containsKey(AppPrefs.KEY_SECURE_SCREEN)) {
                         applySecureScreenFlag(map[AppPrefs.KEY_SECURE_SCREEN] == true)
                     }
+                    if (map.containsKey(AppPrefs.KEY_ENABLE_SERVICE) && map[AppPrefs.KEY_ENABLE_SERVICE] == false) {
+                        // Immediately hide any active floating bubble when master switch is turned OFF
+                        FloatingRecorderService.hideBubble(this)
+                    }
                     result.success(true)
                 }
-                // --- App Lock (Biometric / Phone Lock + Custom PIN) ---
+                // --- Private Telegram Auto-Backup ---
+                "testTelegramBackup" -> {
+                    val token = call.argument<String>("token") ?: ""
+                    val channelId = call.argument<String>("channelId") ?: ""
+                    TelegramBackupManager.testConnection(token, channelId) { ok, msg ->
+                        runOnUiThread {
+                            result.success(mapOf("ok" to ok, "message" to msg))
+                        }
+                    }
+                }
+                "syncTelegramBackup" -> {
+                    val manual = call.argument<Boolean>("manual") ?: true
+                    TelegramBackupManager.syncPendingFiles(this, manual) { uploaded, failed, msg ->
+                        runOnUiThread {
+                            result.success(mapOf(
+                                "uploaded" to uploaded,
+                                "failed" to failed,
+                                "message" to msg
+                            ))
+                        }
+                    }
+                }
+                "uploadSingleToTelegram" -> {
+                    val path = call.argument<String>("path") ?: ""
+                    TelegramBackupManager.uploadSingleFileManual(this, File(path)) { ok, msg ->
+                        runOnUiThread {
+                            result.success(mapOf("ok" to ok, "message" to msg))
+                        }
+                    }
+                }
+                // --- App Lock ---
                 "canAuthenticateBiometric" -> {
                     result.success(canAuthenticateDeviceLock())
                 }
@@ -264,9 +298,7 @@ class MainActivity : FlutterActivity() {
                         }
                     }
 
-                    override fun onAuthenticationFailed() {
-                        // System prompt allows retry
-                    }
+                    override fun onAuthenticationFailed() {}
                 })
                 return
             } catch (_: Exception) {}
@@ -300,7 +332,6 @@ class MainActivity : FlutterActivity() {
             } catch (_: Exception) {}
         }
 
-        // Android 7–9 fallback via KeyguardManager
         val km = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         if (km.isDeviceSecure) {
             @Suppress("DEPRECATION")
@@ -376,7 +407,6 @@ class MainActivity : FlutterActivity() {
         val dir = AppPrefs.getRecordingsDir(this)
         AppPrefs.ensureNoMediaFile(dir)
 
-        // Try direct DocumentsUI folder open for Internal Storage/Device Care
         try {
             val docUri = DocumentsContract.buildDocumentUri(
                 "com.android.externalstorage.documents",
@@ -390,7 +420,6 @@ class MainActivity : FlutterActivity() {
             return "OPENED"
         } catch (_: Exception) {}
 
-        // Fallback: open FileProvider URI or system Files app
         try {
             val uri = Uri.parse("content://com.android.externalstorage.documents/root/primary")
             val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -461,6 +490,7 @@ class MainActivity : FlutterActivity() {
 
     private fun listRecordings(): List<Map<String, Any>> {
         val dirs = AppPrefs.getAllSearchableRecordingDirs(this)
+        val backedUpSet = AppPrefs.getBackedUpFileNames(this)
         val allFiles = mutableListOf<File>()
         val seenPaths = mutableSetOf<String>()
 
@@ -501,7 +531,8 @@ class MainActivity : FlutterActivity() {
                     "appSource" to appSource,
                     "timestamp" to file.lastModified(),
                     "durationMs" to durationMs,
-                    "sizeBytes" to file.length()
+                    "sizeBytes" to file.length(),
+                    "isBackedUp" to backedUpSet.contains(file.name)
                 )
             )
         }
@@ -517,7 +548,7 @@ class MainActivity : FlutterActivity() {
             lower.contains("telegram") -> "Telegram"
             lower.contains("messenger") -> "Messenger"
             lower.contains("phonecall") -> "Phone Call"
-            lower.contains("testcall") -> "Test"
+            lower.contains("manual") || lower.contains("testcall") -> "Manual"
             else -> "Call"
         }
     }
@@ -593,11 +624,11 @@ class MainActivity : FlutterActivity() {
                 pInfo.versionCode.toLong()
             }
             mapOf(
-                "versionName" to (pInfo.versionName ?: "1.0.7"),
+                "versionName" to (pInfo.versionName ?: "1.0.8"),
                 "versionCode" to code
             )
         } catch (_: Exception) {
-            mapOf("versionName" to "1.0.7", "versionCode" to 7L)
+            mapOf("versionName" to "1.0.8", "versionCode" to 8L)
         }
     }
 

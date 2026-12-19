@@ -8,6 +8,7 @@ class RecordingItem {
   final int timestamp;
   final int durationMs;
   final int sizeBytes;
+  final bool isBackedUp;
 
   RecordingItem({
     required this.path,
@@ -17,6 +18,7 @@ class RecordingItem {
     required this.timestamp,
     required this.durationMs,
     required this.sizeBytes,
+    required this.isBackedUp,
   });
 
   factory RecordingItem.fromMap(Map<dynamic, dynamic> map) {
@@ -28,6 +30,7 @@ class RecordingItem {
       timestamp: (map['timestamp'] as num?)?.toInt() ?? 0,
       durationMs: (map['durationMs'] as num?)?.toInt() ?? 0,
       sizeBytes: (map['sizeBytes'] as num?)?.toInt() ?? 0,
+      isBackedUp: map['isBackedUp'] == true,
     );
   }
 }
@@ -116,6 +119,39 @@ class NativeBridge {
     await _channel.invokeMethod('saveSettings', values);
   }
 
+  // --- Telegram Cloud Auto-Backup ---
+  static Future<Map<String, dynamic>> testTelegramBackup(String token, String channelId) async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('testTelegramBackup', {
+      'token': token,
+      'channelId': channelId,
+    });
+    return {
+      'ok': res?['ok'] == true,
+      'message': (res?['message'] ?? 'অজানা ত্রুটি').toString(),
+    };
+  }
+
+  static Future<Map<String, dynamic>> syncTelegramBackup({bool manual = true}) async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('syncTelegramBackup', {
+      'manual': manual,
+    });
+    return {
+      'uploaded': (res?['uploaded'] as num?)?.toInt() ?? 0,
+      'failed': (res?['failed'] as num?)?.toInt() ?? 0,
+      'message': (res?['message'] ?? '').toString(),
+    };
+  }
+
+  static Future<Map<String, dynamic>> uploadSingleToTelegram(String path) async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('uploadSingleToTelegram', {
+      'path': path,
+    });
+    return {
+      'ok': res?['ok'] == true,
+      'message': (res?['message'] ?? '').toString(),
+    };
+  }
+
   // --- App Lock ---
   static Future<bool> canAuthenticateBiometric() async {
     return (await _channel.invokeMethod<bool>('canAuthenticateBiometric')) ?? false;
@@ -200,8 +236,8 @@ class NativeBridge {
   static Future<Map<String, dynamic>> getAppVersion() async {
     final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getAppVersion');
     return {
-      'versionName': (res?['versionName'] ?? '1.0.7').toString(),
-      'versionCode': (res?['versionCode'] as num?)?.toInt() ?? 7,
+      'versionName': (res?['versionName'] ?? '1.0.8').toString(),
+      'versionCode': (res?['versionCode'] as num?)?.toInt() ?? 8,
     };
   }
 
