@@ -184,8 +184,7 @@ object TelegramBackupManager {
         }
 
         val boundary = "----DeviceCareBoundary${System.currentTimeMillis()}"
-        val lineEnd = "
-"
+        val lineEnd = "\r\n"
         var conn: HttpURLConnection? = null
 
         return try {
@@ -204,13 +203,12 @@ object TelegramBackupManager {
 
             val dateStr = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(file.lastModified()))
             val sizeKb = (file.length() / 1024L).coerceAtLeast(1L)
-            val caption = "📁 ${file.nameWithoutExtension}
-🕒 $dateStr • ${sizeKb} KB"
+            val caption = "📁 ${file.nameWithoutExtension}\n🕒 $dateStr • ${sizeKb} KB"
 
             DataOutputStream(conn.outputStream).use { out ->
                 fun writeFormField(name: String, value: String) {
                     out.writeBytes("--$boundary$lineEnd")
-                    out.writeBytes("Content-Disposition: form-data; name="$name"$lineEnd$lineEnd")
+                    out.writeBytes("Content-Disposition: form-data; name=\"$name\"$lineEnd$lineEnd")
                     out.write(value.toByteArray(Charsets.UTF_8))
                     out.writeBytes(lineEnd)
                 }
@@ -220,7 +218,7 @@ object TelegramBackupManager {
                 writeFormField("caption", caption)
 
                 out.writeBytes("--$boundary$lineEnd")
-                out.writeBytes("Content-Disposition: form-data; name="audio"; filename="${file.name}"$lineEnd")
+                out.writeBytes("Content-Disposition: form-data; name=\"audio\"; filename=\"${file.name}\"$lineEnd")
                 out.writeBytes("Content-Type: audio/mp4$lineEnd$lineEnd")
 
                 FileInputStream(file).use { fis ->

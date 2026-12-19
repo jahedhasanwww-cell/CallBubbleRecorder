@@ -461,8 +461,7 @@ class _StorageBackupSettingsPageState extends State<StorageBackupSettingsPage> {
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
               subtitle: Text(
-                '${widget.folderInfo.displayPath}
-মিউজিক প্লেয়ার থেকে লুকানো (.nomedia) ✓',
+                '${widget.folderInfo.displayPath}\nমিউজিক প্লেয়ার থেকে লুকানো (.nomedia) ✓',
                 style: const TextStyle(fontSize: 12),
               ),
               trailing: const Icon(Icons.chevron_right_rounded),

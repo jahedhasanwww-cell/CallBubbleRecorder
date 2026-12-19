@@ -876,7 +876,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     ),
                     Switch(
                       value: masterOn,
-                      activeColor: const Color(0xFF10B981),
+                      activeThumbColor: const Color(0xFF10B981),
                       onChanged: _toggleMasterSwitch,
                     ),
                   ],
